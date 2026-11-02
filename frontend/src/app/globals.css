@@ -1,26 +1,28 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@theme {
+  --color-nexa-navy: #05023a;
+  --color-nexa-midnight: #081662;
+  --color-nexa-blue-dark: #092669;
+  --color-nexa-blue: #0d428c;
+  --color-nexa-blue-light: #0d76b6;
+  --color-nexa-sky: #0d7dcd;
+  --color-nexa-cyan-bright: #06c3e3;
+  --color-nexa-cyan: #03f3e9;
+  --color-nexa-cyan-light: #05dbe7;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  --background: #edf0f5;
+  --foreground: #0f172a;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
 }
