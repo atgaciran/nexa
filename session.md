@@ -66,3 +66,344 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 4. Tolga'nın Next.js frontend tarafındaki API entegrasyonu ve arayüz DQL sorgularının bağlanması.
 5. Örnek bir PDF CV yüklenerek Baidu Unlimited-OCR uçtan uca testinin gerçekleştirilmesi.
 
+
+
+---
+
+## 📌 Oturum 2: Frontend Rol Mimarisi, Route Groups, BFF Proxy & Backend/DB Yol Haritası
+- **Tarih:** 2 Kasım 2026
+- **Geliştiriciler:** Tolga Seymen (Frontend, Mimari & UI/UX) & Senior Developer AI Assistant
+- **Odak Noktası:** Proje teknik şartnamesinin eksiksiz frontend uygulaması, 3 temel rol (`ADMIN`, `TEKNIK_SORUMLU`, `ADAY`), Route Groups mimarisi, Next.js 16 `src/proxy.ts` BFF güvenlik katmanı, CrudList bileşeni, profil yönetimi ve Yakup Karataş için kapsamlı Database & Backend görev kılavuzu.
+
+---
+
+### 🎯 1. FRONTEND TARAFINDA YAPILAN TÜM İŞLER VE MİMARİ KARARLAR
+
+#### A. Proje Teknik Şartnamesi ve 3 Rolün Yapılandırılması
+Proje iş kuralları ve rol hiyerarşisi tam olarak kuruldu:
+1. **ADMIN (Sistem Yöneticisi / İK Direktörü):**
+   - Sisteme yeni aday kaydı ekler (`/candidate/new`): İsim, Soyisim, E-posta, Telefon, Adres, Pozisyon vb.
+   - Ön görüşme notları girer ve günceller (`/candidate/read/[id]`).
+   - Aday kabul/red durumunu yönetir; kabul edilen adayları otomatik olarak kullanıcılar (`/users`) listesine aktarır.
+   - Karakter Analizi, Teknik ve İngilizce test sınavları oluşturur (`/exams/new`) ve adaylara sınav atar (`/exams`).
+   - Değerlendirme kriterleri ve puan ağırlıkları belirler (`/evaluation`).
+   - Online görüşme / mülakat takvimi planlar (`/meetings`).
+2. **TEKNIK_SORUMLU (Kıdemli Yazılım & AI Mimarı):**
+   - Teknik aşamadaki adayları inceler (`/tech-candidate`).
+   - Aday için teknik kriterler belirler, puan verir ve değerlendirme yorumu yazar (`/tech-evaluation`).
+   - Teknik sınavları ve adayların sınav başarı oranlarını takip eder (`/tech-exams`).
+   - Online teknik mülakat toplantılarına katılır (`/tech-meetings`).
+3. **ADAY (İş Adayı):**
+   - Başvuru sürecini aşama aşama takip eder (`/my-status`): Yeni Başvuru ➔ Ön Görüşme ➔ Sınav ➔ Mülakat ➔ Kabul/Red.
+   - Kendisine atanan testleri süre sayacı ile çözer ve anlık puanını alır (`/my-exams/[id]/solve`).
+   - Planlanan online görüşme toplantı linklerini görür ve katılır (`/my-meetings`).
+   - KVKK Aydınlatma Metnini inceler ve zaman damgalı dijital onay verir (`/kvkk`).
+
+#### B. Route Groups Standardı (`src/app/`)
+URL yapısında gereksiz klasör isimlerinin görünmemesi ve her rolün kendi özel layout'una sahip olması için Next.js 16 Route Group parantez standardı uygulandı:
+- `src/app/(admin)/`: Sadece Admin'in eriştiği sayfalar ve `role="ADMIN"` layout'u.
+- `src/app/(supervisor)/`: Sadece Teknik Sorumlu'nun eriştiği sayfalar ve `role="TEKNIK_SORUMLU"` layout'u.
+- `src/app/(candidate)/`: Sadece Aday'ın eriştiği sayfalar ve `role="ADAY"` layout'u.
+- `src/app/profile/`: Tüm rollerin ortak erişebildiği "Profilim & Hesap Ayarları" sayfası.
+- `src/app/page.tsx`: Nexa kurumsal giriş ekranı (`LoginForm.tsx`).
+
+#### C. Backend-for-Frontend (BFF) & Güvenlik Proxy'si: `src/proxy.ts`
+- Next.js 16 App Router standardı olan `src/proxy.ts` oluşturuldu (`export function proxy`).
+- Tarayıcıdan gelen `/api/*` isteklerini yakalayarak backend servisine (`http://localhost:8080` veya `.env` üzerinden) şeffaf bir şekilde rewrite (proxy) eder.
+- Çerezdeki oturum token'ını `Authorization: Bearer <token>` başlığına dönüştürür.
+- Rol güvenlik koruması: `user_role` çerezini kontrol ederek yetkisiz sayfa geçişlerinde kullanıcıyı otomatik olarak kendi rol paneline yönlendirir.
+
+#### D. Dinamik Layout & Navigasyon (`ClientLayout.tsx`, `Sidebar.tsx`, `HeaderProfile.tsx`)
+- `Sidebar.tsx`: Aktif role göre dinamik menü oluşturur. Bekleyen aday sayısı, çözülmemiş sınav sayısı ve mülakat sayısı için canlı rozetler (`badge`) gösterir. Katlanabilir (collapsed) yapıdadır.
+- `HeaderProfile.tsx`: Giriş yapan kullanıcının adını, e-postasını ve rol rozetini gösterir. Profil avatarına tıklandığında açılan menüden `/profile` sayfasına gidilir veya güvenli çıkış yapılır.
+- `HeaderLogo.tsx`: Nexa vektörel amblemi ve tipografisi responsive ve bozulmayan CSS boyutlarıyla sabitlendi.
+
+#### E. Gelişmiş Veri Listeleme Motoru: `CrudList.tsx`
+- Tüm listeleme ekranları için tip güvenli, jenerik tablo bileşeni:
+  - Kolon bazlı anlık arama ve çoklu filtreleme (metin, dropdown, sayı).
+  - Kolon başlıklarına tıklayarak artan/azalan sıralama (Sorting).
+  - Sayfalama (Pagination: 10, 25, 50 kayıt seçimi).
+  - Listelenen veriyi tek tıkla CSV dosyası olarak dışa aktarma (CSV Export).
+
+#### F. Kimlik Doğrulama & Profil Yönetimi
+- **Rol Bazlı Giriş Formu (`LoginForm.tsx`):** Kullanıcı adı veya e-posta girildiğinde sistem rolü otomatik tanır:
+  - `tolga@nexa.com` veya `admin` ➔ `/admin-dashboard`
+  - `yakup@nexa.com` veya `teknik` ➔ `/supervisor-dashboard`
+  - `zeynep.kaya@example.com` veya `aday` ➔ `/my-status`
+- **Profilim Sayfası (`/profile`):** Ad Soyad, E-posta, Telefon, Unvan, Departman, İkametgah Adresi ve Biyografi güncelleme, şifre değiştirme ve rol yetkilerini inceleme. Güncellemeler `currentUser` ve aday havuzunda eş zamanlı güncellenir.
+- **Tip Kontrolü:** `npx tsc --noEmit` ile projedeki tüm TypeScript türleri 0 hata ile doğrulanmıştır.
+
+---
+
+### 🛠️ 2. YAKUP KARATAŞ İÇİN DATABASE & BACKEND GÖREV KILAVUZU
+
+Yakup'un veritabanında (PostgreSQL) ve backend tarafında (FastAPI / Raw SQL) hayata geçirmesi gereken şema, sorgular ve API uç noktaları aşağıda detaylandırılmıştır:
+
+#### A. Veritabanı Şeması (PostgreSQL DDL — `database/schema/01_init_schema.sql`)
+
+Yakup'un `01_init_schema.sql` içerisine tanımlaması gereken ENUM tipleri ve tablolar:
+
+```sql
+-- ============================================================================
+-- 1. ENUM TİPLERİ
+-- ============================================================================
+CREATE TYPE user_role AS ENUM ('ADMIN', 'TEKNIK_SORUMLU', 'ADAY');
+
+CREATE TYPE applicant_status AS ENUM (
+    'YENI_BASVURU', 
+    'ON_GORUSME', 
+    'SINAV_ASAMASINDA', 
+    'MULAKAT_ASAMASINDA', 
+    'KABUL_EDILDI', 
+    'REDDEDILDI'
+);
+
+CREATE TYPE exam_type AS ENUM ('KARAKTER', 'TEKNIK', 'INGILIZCE');
+
+CREATE TYPE exam_assignment_status AS ENUM ('BEKLIYOR', 'DEVAM_EDIYOR', 'TAMAMLANDI');
+
+CREATE TYPE interview_status AS ENUM ('PLANLANDI', 'TAMAMLANDI', 'IPTAL');
+
+CREATE TYPE criteria_category AS ENUM ('TEKNIK', 'GENEL', 'ILETISIM');
+
+-- ============================================================================
+-- 2. KULLANICILAR TABLOSU (users)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(150) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role user_role NOT NULL DEFAULT 'ADAY',
+    title VARCHAR(150),
+    phone VARCHAR(30),
+    avatar_url TEXT,
+    address TEXT,
+    department VARCHAR(100),
+    bio TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- 3. ADAYLAR TABLOSU (applicants)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS applicants (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(30) NOT NULL,
+    address TEXT,
+    applied_position VARCHAR(150) NOT NULL,
+    status applicant_status NOT NULL DEFAULT 'YENI_BASVURU',
+    pre_interview_notes TEXT,
+    overall_score NUMERIC(5, 2) DEFAULT 0.00,
+    kvkk_approved BOOLEAN NOT NULL DEFAULT FALSE,
+    kvkk_approved_at TIMESTAMP WITH TIME ZONE,
+    assigned_exams_count INT DEFAULT 0,
+    completed_exams_count INT DEFAULT 0,
+    cv_file_path TEXT,
+    ocr_raw_text TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- 4. DEĞERLENDİRME KRİTERLERİ (evaluation_criteria)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS evaluation_criteria (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title VARCHAR(150) NOT NULL,
+    category criteria_category NOT NULL DEFAULT 'TEKNIK',
+    max_score INT NOT NULL DEFAULT 100,
+    description TEXT,
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- 5. ADAY DEĞERLENDİRMELERİ & YORUMLAR (evaluations)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS evaluations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    applicant_id UUID NOT NULL REFERENCES applicants(id) ON DELETE CASCADE,
+    criteria_id UUID REFERENCES evaluation_criteria(id) ON DELETE SET NULL,
+    criteria_title VARCHAR(150) NOT NULL,
+    score INT NOT NULL CHECK (score >= 0),
+    max_score INT NOT NULL DEFAULT 100,
+    evaluator_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    evaluator_name VARCHAR(150) NOT NULL,
+    evaluator_role user_role NOT NULL,
+    comment TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- 6. SINAVLAR VE TESTLER (exams & exam_questions)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS exams (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title VARCHAR(200) NOT NULL,
+    type exam_type NOT NULL,
+    description TEXT,
+    duration_minutes INT NOT NULL DEFAULT 30,
+    question_count INT NOT NULL DEFAULT 0,
+    passing_score INT NOT NULL DEFAULT 60,
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS exam_questions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    exam_id UUID NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    question_text TEXT NOT NULL,
+    options JSONB NOT NULL, -- Örn: ["Option A", "Option B", "Option C", "Option D"]
+    correct_option_index INT NOT NULL CHECK (correct_option_index >= 0),
+    points INT NOT NULL DEFAULT 10,
+    sort_order INT DEFAULT 0
+);
+
+-- ============================================================================
+-- 7. ADAY - SINAV ATAMALARI (exam_assignments)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS exam_assignments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    exam_id UUID NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    applicant_id UUID NOT NULL REFERENCES applicants(id) ON DELETE CASCADE,
+    status exam_assignment_status NOT NULL DEFAULT 'BEKLIYOR',
+    score NUMERIC(5, 2),
+    assigned_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP WITH TIME ZONE
+);
+
+-- ============================================================================
+-- 8. ONLİNE MÜLAKATLAR & GÖRÜŞMELER (interviews)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS interviews (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    applicant_id UUID NOT NULL REFERENCES applicants(id) ON DELETE CASCADE,
+    interviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    interviewer_name VARCHAR(150) NOT NULL,
+    interviewer_role user_role NOT NULL,
+    scheduled_date DATE NOT NULL,
+    scheduled_time TIME NOT NULL,
+    meeting_link TEXT NOT NULL,
+    status interview_status NOT NULL DEFAULT 'PLANLANDI',
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- 9. İŞ KURALI TRİGGER'I: KABUL EDİLEN ADAYIN OTOMATİK KULLANICI OLMASI
+-- ============================================================================
+CREATE OR REPLACE FUNCTION trg_applicant_accepted_to_user()
+RETURNS TRIGGER AS $$
+BEGIN
+    -- Eğer aday KABUL_EDILDI durumuna geçtiyse ve users tablosunda yoksa otomatik ekle
+    IF NEW.status = 'KABUL_EDILDI' AND (OLD.status IS NULL OR OLD.status != 'KABUL_EDILDI') THEN
+        IF NOT EXISTS (SELECT 1 FROM users WHERE email = NEW.email) THEN
+            INSERT INTO users (name, email, password_hash, role, title, phone, address, department, bio)
+            VALUES (
+                NEW.first_name || ' ' || NEW.last_name,
+                NEW.email,
+                -- Geçici varsayılan hashli şifre (örn: Nexa2026!)
+                '$2b$12$eX8aKx9Kz9K9K9K9K9K9K.eX8aKx9Kz9K9K9K9K9K9K9K9K9K9K9K',
+                'ADAY',
+                'Kabul Edilen Aday (' || NEW.applied_position || ')',
+                NEW.phone,
+                NEW.address,
+                'Aday Havuzu',
+                NEW.applied_position || ' pozisyonu için kabul edildi.'
+            );
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trigger_applicant_accepted ON applicants;
+CREATE TRIGGER trigger_applicant_accepted
+AFTER UPDATE OF status OR INSERT ON applicants
+FOR EACH ROW EXECUTE FUNCTION trg_applicant_accepted_to_user();
+```
+
+---
+
+#### B. Yakup'un Yazacağı Raw SQL Dosyaları (`database/queries/`)
+
+1. **`database/queries/auth.sql`:**
+   - `-- name: get_user_by_email`: E-posta veya kullanıcı adı ile kullanıcıyı, şifre hash'ini ve rolünü getirme.
+   - `-- name: update_user_profile`: Kullanıcı ad, telefon, unvan, adres, biyografi bilgilerini güncelleme.
+   - `-- name: update_user_password`: `password_hash` alanını güncelleme.
+   - `-- name: list_users`: Kullanıcıları rol filtresiyle getirme (Admin, Teknik, Kabul Edilen Aday).
+
+2. **`database/queries/applicants.sql`:**
+   - `-- name: list_applicants`: Arama metni, statü filtresi, pozisyon filtresi, limit/offset sayfalama ile adayları getirme.
+   - `-- name: insert_applicant`: Admin tarafından yeni aday ekleme.
+   - `-- name: get_applicant_by_id`: Aday detayları, değerlendirme puan ortalaması ve sınav sayılarını getirme.
+   - `-- name: update_applicant_status`: Statü (`applicant_status`) güncelleme.
+   - `-- name: update_pre_interview_notes`: Ön görüşme notlarını kaydetme.
+   - `-- name: approve_applicant_kvkk`: Adayın `kvkk_approved = TRUE` ve `kvkk_approved_at = NOW()` güncellemesi.
+
+3. **`database/queries/evaluations.sql`:**
+   - `-- name: list_criteria`: Tanımlı değerlendirme kriterlerini listeleme.
+   - `-- name: insert_criteria`: Admin ve Teknik Sorumlu tarafından yeni değerlendirme başlığı ekleme.
+   - `-- name: insert_evaluation`: Adaya puan ve yorum ekleme.
+   - `-- name: calculate_applicant_overall_score`: Eklenen puanların ortalamasını alıp `applicants.overall_score` sütununa yazma.
+
+4. **`database/queries/tests.sql`:**
+   - `-- name: list_exams`: Sınavları listeleme.
+   - `-- name: insert_exam`: Yeni sınav oluşturma.
+   - `-- name: insert_question`: Sınava soru ekleme.
+   - `-- name: assign_exam_to_applicant`: `exam_assignments` tablosuna kayıt atma.
+   - `-- name: list_applicant_assignments`: Bir adaya ait sınavları getirme.
+   - `-- name: get_exam_with_questions`: Aday sınavı çözerken soruları getirme (`correct_option_index` olmadan veya backend'de gizlenerek).
+   - `-- name: submit_exam_score`: Sınavı tamamlama (`TAMAMLANDI`), puanı ve `completed_at` alanını kaydetme.
+
+5. **`database/queries/interviews.sql`:**
+   - `-- name: list_interviews`: Mülakatları tarih sırasına göre listeleme.
+   - `-- name: insert_interview`: Toplantı tarihi, saati, mülakatçı ve Google Meet linki ile mülakat planlama.
+   - `-- name: update_interview_status`: Mülakat durumunu (`TAMAMLANDI`, `IPTAL`) güncelleme.
+
+---
+
+#### C. Yakup'un FastAPI Backend Tarafında Hazırlayacağı REST API Endpoint'leri
+
+Frontend ile tam uyumlu çalışacak standart uç noktalar:
+
+| Modül | Metot | Endpoint | Rol Kısıtı | Açıklama |
+| :--- | :---: | :--- | :--- | :--- |
+| **Auth** | `POST` | `/api/v1/auth/login` | Herkes | Giriş yapma, JWT token ve rol bilgisi dönme |
+| **Auth** | `GET` | `/api/v1/auth/me` | Giriş Yapmış | Mevcut kullanıcının profil detaylarını getirme |
+| **Auth** | `PUT` | `/api/v1/auth/profile` | Giriş Yapmış | Profil bilgilerini güncelleme |
+| **Auth** | `PUT` | `/api/v1/auth/password` | Giriş Yapmış | Şifre değiştirme |
+| **Kullanıcılar** | `GET` | `/api/v1/users` | Admin | Sistemdeki tüm kullanıcıları listeleme |
+| **Adaylar** | `GET` | `/api/v1/applicants` | Admin, Teknik | Aday listesi (filtre, sıralama, pagination) |
+| **Adaylar** | `POST` | `/api/v1/applicants` | Admin | Yeni aday ekleme |
+| **Adaylar** | `GET` | `/api/v1/applicants/{id}` | Admin, Teknik | Aday detayları ve değerlendirmeleri |
+| **Adaylar** | `PATCH`| `/api/v1/applicants/{id}/status` | Admin | Statü güncelleme (Kabul / Red) |
+| **Adaylar** | `PATCH`| `/api/v1/applicants/{id}/notes` | Admin | Ön görüşme notlarını kaydetme |
+| **Adaylar** | `POST` | `/api/v1/applicants/{id}/kvkk` | Aday | Adayın KVKK onayını kaydetme |
+| **Değerlendirme**| `GET` | `/api/v1/evaluations/criteria` | Admin, Teknik | Değerlendirme kriterlerini listeleme |
+| **Değerlendirme**| `POST`| `/api/v1/evaluations/criteria` | Admin, Teknik | Yeni kriter başlığı ekleme |
+| **Değerlendirme**| `POST`| `/api/v1/evaluations` | Admin, Teknik | Adaya puan ve yorum verme |
+| **Sınavlar** | `GET` | `/api/v1/exams` | Admin, Teknik | Sınavları listeleme |
+| **Sınavlar** | `POST` | `/api/v1/exams` | Admin | Yeni test/sınav ve soruları oluşturma |
+| **Sınavlar** | `POST` | `/api/v1/exams/assign` | Admin | Adaya sınav atama |
+| **Aday Sınav** | `GET` | `/api/v1/my-exams` | Aday | Adaya atanan sınavları getirme |
+| **Aday Sınav** | `GET` | `/api/v1/my-exams/{id}/solve` | Aday | Sınav sorularını getirme |
+| **Aday Sınav** | `POST` | `/api/v1/my-exams/{id}/submit`| Aday | Cevapları gönderme ve puanlama |
+| **Mülakatlar** | `GET` | `/api/v1/interviews` | Herkes (Rol filtreli)| Mülakat takvimini listeleme |
+| **Mülakatlar** | `POST` | `/api/v1/interviews` | Admin, Teknik | Yeni online görüşme planlama |
+| **Mülakatlar** | `PATCH`| `/api/v1/interviews/{id}/status`| Admin, Teknik | Mülakat durumunu güncelleme |
+
+---
+
+#### D. Yakup İçin Entegrasyon Notları (Önemli İpuçları)
+1. **Raw SQL İlkesi:** Proje kuralı gereği hiçbir ORM kullanılmayacak; sorgular `database/queries/*.sql` dosyalarında hazırlanıp `backend/app/db/sql_loader.py` üzerinden çağrılacaktır.
+2. **BFF Proxy Uyumluluğu:** Frontend'deki `src/proxy.ts` tüm `/api/*` isteklerini backend'e iletmektedir. Çerezdeki token `Authorization: Bearer <token>` olarak gelir; FastAPI `Depends(get_current_user)` ile doğrulanmalıdır.
+3. **CORS:** FastAPI tarafında `allow_origins=["http://localhost:3000"]`, `allow_credentials=True` ayarlanmalıdır.
+4. **Şifreleme:** Passlib `bcrypt` kullanılmalıdır.
+5. **JSON Formatı:** Yanıtlar frontend TypeScript türleriyle (`src/types/index.ts`) uyumlu camelCase veya net snake_case anahtarlarla dönmelidir.
