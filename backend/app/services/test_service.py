@@ -1,89 +1,53 @@
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List
+
 from fastapi import HTTPException, status
 from app.db.session import db
 from app.db.sql_loader import sql_registry
-from app.schemas.test import TestCreate, TestUpdateScore
-
-DEFAULT_ASSIGN_TEST = """
-INSERT INTO tests (applicant_id, assigned_by, title, test_type, test_url, status, max_score)
-VALUES ($1, $2, $3, $4, $5, $6::test_status, $7)
-RETURNING id, applicant_id, assigned_by, title, test_type, test_url, status, max_score, assigned_at;
-"""
-
-DEFAULT_GET_TESTS_BY_APPLICANT = """
-SELECT t.id, t.applicant_id, t.assigned_by, t.title, t.test_type, t.test_url,
-       t.status, t.score, t.max_score, t.feedback, t.assigned_at, t.completed_at,
-       u.full_name AS assigned_by_name
-FROM tests t
-LEFT JOIN users u ON t.assigned_by = u.id
-WHERE t.applicant_id = $1
-ORDER BY t.assigned_at DESC;
-"""
-
-DEFAULT_GET_TEST_BY_ID = """
-SELECT id, applicant_id, assigned_by, title, test_type, test_url, status, score, max_score, feedback, assigned_at, completed_at
-FROM tests
-WHERE id = $1;
-"""
-
-DEFAULT_UPDATE_TEST_SCORE = """
-UPDATE tests
-SET score = $2,
-    status = $3::test_status,
-    feedback = COALESCE($4, feedback),
-    completed_at = CURRENT_TIMESTAMP
-WHERE id = $1
-RETURNING id, applicant_id, title, score, status, completed_at;
-"""
-
-DEFAULT_LIST_ALL_TESTS = """
-SELECT t.id, t.applicant_id, a.first_name || ' ' || a.last_name AS applicant_name,
-       t.title, t.test_type, t.status, t.score, t.max_score, t.assigned_at, t.completed_at
-FROM tests t
-JOIN applicants a ON t.applicant_id = a.id
-ORDER BY t.assigned_at DESC;
-"""
+from app.schemas.test import ExamAssignmentCreate, ExamCreate, ExamSubmission
 
 
 class TestService:
     @staticmethod
-    async def assign_test(test_in: TestCreate, assigned_by_id: Optional[int] = None) -> Dict[str, Any]:
-        sql = sql_registry.get("assign_test", DEFAULT_ASSIGN_TEST)
-        return await db.fetch_one(
-            sql,
-            test_in.applicant_id,
-            assigned_by_id,
-            test_in.title,
-            test_in.test_type,
-            test_in.test_url,
-            "pending",
-            test_in.max_score,
-        )
+    async def list_exams() -> List[Dict[str, Any]]:
+        return await db.fetch_all(sql_registry.get("list_exams"))
 
     @staticmethod
-    async def get_tests_by_applicant(applicant_id: int) -> List[Dict[str, Any]]:
-        sql = sql_registry.get("get_tests_by_applicant", DEFAULT_GET_TESTS_BY_APPLICANT)
-        return await db.fetch_all(sql, applicant_id)
+    async def create_exam(exam: ExamCreate, user_id: str) -> Dict[str, Any]:
+        created = await db.fetch_one(sql_registry.get("insert_exam"), exam.title, exam.type, exam.description, exam.duration_minutes, len(exam.questions), exam.passing_score, user_id)
+        if not created:
+            raise HTTPException(status_code=500, detail="Exam could not be created.")
+        for question in exam.questions:
+            await db.execute(sql_registry.get("insert_question"), created["id"], question.question_text, question.options, question.correct_option_index, question.points, question.sort_order)
+        return created
 
     @staticmethod
-    async def list_all_tests() -> List[Dict[str, Any]]:
-        sql = sql_registry.get("list_all_tests", DEFAULT_LIST_ALL_TESTS)
-        return await db.fetch_all(sql)
+    async def assign_exam(assignment: ExamAssignmentCreate) -> Dict[str, Any]:
+        return await db.fetch_one(sql_registry.get("assign_exam_to_applicant"), assignment.exam_id, assignment.applicant_id)
 
     @staticmethod
-    async def update_test_score(test_id: int, score_in: TestUpdateScore) -> Dict[str, Any]:
-        sql = sql_registry.get("update_test_score", DEFAULT_UPDATE_TEST_SCORE)
-        record = await db.fetch_one(
-            sql,
-            test_id,
-            score_in.score,
-            score_in.status,
-            score_in.feedback,
-        )
+    async def list_applicant_assignments(applicant_id: str) -> List[Dict[str, Any]]:
+        return await db.fetch_all(sql_registry.get("list_applicant_assignments"), applicant_id)
+
+    @staticmethod
+    async def get_exam_for_solving(assignment_id: str, applicant_id: str) -> Dict[str, Any]:
+        record = await db.fetch_one(sql_registry.get("get_exam_with_questions"), assignment_id, applicant_id)
         if not record:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Test assignment {test_id} not found.",
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")
+        # Correct answers must never cross the candidate API boundary.
+        for question in record.get("questions", []):
+            question.pop("correct_option_index", None)
         return record
 
+    @staticmethod
+    async def submit_exam(assignment_id: str, applicant_id: str, submission: ExamSubmission) -> Dict[str, Any]:
+        scoring_data = await db.fetch_one(sql_registry.get("get_exam_with_questions"), assignment_id, applicant_id)
+        if not scoring_data:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")
+        questions = scoring_data.get("questions", [])
+        possible = sum(question.get("points", 0) for question in questions)
+        earned = sum(question.get("points", 0) for question in questions if submission.answers.get(question["id"]) == question.get("correct_option_index"))
+        score = round((earned / possible) * 100, 2) if possible else 0
+        result = await db.fetch_one(sql_registry.get("submit_exam_score"), assignment_id, applicant_id, score)
+        if not result:
+            raise HTTPException(status_code=409, detail="Exam could not be submitted.")
+        return result

@@ -1,38 +1,56 @@
-from typing import Optional, List
 from datetime import datetime
-from pydantic import BaseModel, EmailStr
+from typing import List, Literal, Optional
+from uuid import UUID
+
+from pydantic import EmailStr, Field
+from app.schemas.auth import ApiModel
+
+ApplicantStatus = Literal["YENI_BASVURU", "ON_GORUSME", "SINAV_ASAMASINDA", "MULAKAT_ASAMASINDA", "KABUL_EDILDI", "REDDEDILDI"]
 
 
-class ApplicantBase(BaseModel):
-    first_name: str
-    last_name: str
+class EvaluationItem(ApiModel):
+    id: UUID
+    criteria_title: str
+    score: int
+    max_score: int
+    evaluator_name: str
+    evaluator_role: Literal["ADMIN", "TEKNIK_SORUMLU"]
+    comment: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class ApplicantBase(ApiModel):
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    phone: Optional[str] = None
-    location: Optional[str] = None
-    applied_position: Optional[str] = None
+    phone: str = Field(min_length=1, max_length=30)
+    address: Optional[str] = None
+    applied_position: str = Field(min_length=1, max_length=150)
 
 
 class ApplicantCreate(ApplicantBase):
-    status: Optional[str] = "applied"
-    cv_file_path: Optional[str] = None
+    status: ApplicantStatus = "YENI_BASVURU"
 
 
-class ApplicantUpdateStatus(BaseModel):
-    status: str
+class ApplicantUpdateStatus(ApiModel):
+    status: ApplicantStatus
+
+
+class PreInterviewNotesUpdate(ApiModel):
+    pre_interview_notes: Optional[str] = None
 
 
 class ApplicantResponse(ApplicantBase):
-    id: int
-    status: str
+    id: UUID
+    status: ApplicantStatus
+    pre_interview_notes: Optional[str] = None
+    evaluations: List[EvaluationItem] = Field(default_factory=list)
+    overall_score: Optional[float] = None
+    kvkk_approved: bool = False
+    kvkk_approved_at: Optional[datetime] = None
+    assigned_exams_count: int = 0
+    completed_exams_count: int = 0
     cv_file_path: Optional[str] = None
-    extracted_skills: Optional[List[str]] = None
-    experience_years: Optional[float] = None
+    ocr_raw_text: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    ocr_id: Optional[int] = None
-    assigned_tests_count: Optional[int] = 0
-    scheduled_interviews_count: Optional[int] = 0
-
-    class Config:
-        from_attributes = True
-

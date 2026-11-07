@@ -1,42 +1,65 @@
-from typing import Optional
 from datetime import datetime
-from pydantic import BaseModel, EmailStr
+from typing import Literal, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+Role = Literal["ADMIN", "TEKNIK_SORUMLU", "ADAY"]
 
 
-class UserBase(BaseModel):
+class ApiModel(BaseModel):
+    """Accept snake_case/camelCase input and serialize API responses as camelCase."""
+
+    model_config = ConfigDict(populate_by_name=True, alias_generator=lambda value: "".join(
+        [value.split("_")[0], *[part.title() for part in value.split("_")[1:]]]
+    ))
+
+
+class UserBase(ApiModel):
+    name: str = Field(min_length=1, max_length=150)
     email: EmailStr
-    full_name: str
-    role: str = "hr"
+    role: Role = "ADAY"
+    title: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
+    address: Optional[str] = None
+    department: Optional[str] = None
+    bio: Optional[str] = None
 
 
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(min_length=8, max_length=128)
 
 
-class UserLogin(BaseModel):
+class UserLogin(ApiModel):
     email: EmailStr
     password: str
 
 
-class UserResponse(BaseModel):
-    id: int
-    email: EmailStr
-    full_name: str
-    role: str
-    is_active: bool
+class UserProfileUpdate(ApiModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    email: Optional[EmailStr] = None
+    title: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
+    address: Optional[str] = None
+    department: Optional[str] = None
+    bio: Optional[str] = None
+
+
+class PasswordUpdate(ApiModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class UserResponse(UserBase):
+    id: UUID
+    is_active: bool = True
     created_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
+    updated_at: Optional[datetime] = None
 
 
-class Token(BaseModel):
+class Token(ApiModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
-
-
-class TokenPayload(BaseModel):
-    sub: Optional[str] = None
-    exp: Optional[datetime] = None
-

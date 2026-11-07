@@ -1,94 +1,47 @@
-from typing import Optional, Dict, Any
+from typing import Any, Dict, List, Optional
+
 from fastapi import HTTPException, status
-from app.core.security import get_password_hash, verify_password, create_access_token
+
+from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.session import db
 from app.db.sql_loader import sql_registry
-from app.schemas.auth import UserCreate, UserLogin
-
-
-# Default Raw SQL Fallbacks in case query files are being edited by Yakup
-DEFAULT_CREATE_USER = """
-INSERT INTO users (email, password_hash, full_name, role)
-VALUES ($1, $2, $3, $4::user_role)
-RETURNING id, email, full_name, role, is_active, created_at;
-"""
-
-DEFAULT_GET_USER_BY_EMAIL = """
-SELECT id, email, password_hash, full_name, role, is_active, last_login, created_at
-FROM users
-WHERE email = $1;
-"""
-
-DEFAULT_GET_USER_BY_ID = """
-SELECT id, email, full_name, role, is_active, last_login, created_at
-FROM users
-WHERE id = $1;
-"""
-
-DEFAULT_UPDATE_LAST_LOGIN = """
-UPDATE users
-SET last_login = CURRENT_TIMESTAMP
-WHERE id = $1;
-"""
+from app.schemas.auth import PasswordUpdate, UserCreate, UserLogin, UserProfileUpdate
 
 
 class AuthService:
     @staticmethod
     async def register_user(user_in: UserCreate) -> Dict[str, Any]:
-        """Registers a new user (HR personnel or Admin) with Passlib bcrypt password hashing."""
-        get_user_sql = sql_registry.get("get_user_by_email", DEFAULT_GET_USER_BY_EMAIL)
-        existing_user = await db.fetch_one(get_user_sql, user_in.email)
-        if existing_user:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="A user with this email address already exists.",
-            )
-
-        hashed_password = get_password_hash(user_in.password)
-        create_user_sql = sql_registry.get("create_user", DEFAULT_CREATE_USER)
-        
-        new_user = await db.fetch_one(
-            create_user_sql,
-            user_in.email,
-            hashed_password,
-            user_in.full_name,
-            user_in.role,
-        )
-        return new_user
+        if await db.fetch_one(sql_registry.get("get_user_by_email"), user_in.email):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered.")
+        return await db.fetch_one(sql_registry.get("create_user"), user_in.name, user_in.email, get_password_hash(user_in.password), user_in.role, user_in.title, user_in.phone, user_in.avatar_url, user_in.address, user_in.department, user_in.bio)
 
     @staticmethod
     async def authenticate_user(login_in: UserLogin) -> Dict[str, Any]:
-        """Validates user credentials and issues a JWT access token."""
-        get_user_sql = sql_registry.get("get_user_by_email", DEFAULT_GET_USER_BY_EMAIL)
-        user = await db.fetch_one(get_user_sql, login_in.email)
-        
+        user = await db.fetch_one(sql_registry.get("get_user_by_email"), login_in.email)
         if not user or not verify_password(login_in.password, user["password_hash"]):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Incorrect email or password.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password.")
         if not user.get("is_active", True):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Inactive user account.",
-            )
-
-        # Update last login timestamp
-        update_login_sql = sql_registry.get("update_last_login", DEFAULT_UPDATE_LAST_LOGIN)
-        await db.execute(update_login_sql, user["id"])
-
-        token = create_access_token(subject=user["id"])
-        return {
-            "access_token": token,
-            "token_type": "bearer",
-            "user": user,
-        }
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Inactive user account.")
+        return {"access_token": create_access_token(user["id"]), "token_type": "bearer", "user": user}
 
     @staticmethod
-    async def get_current_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
-        """Retrieves user profile by ID."""
-        get_user_sql = sql_registry.get("get_user_by_id", DEFAULT_GET_USER_BY_ID)
-        return await db.fetch_one(get_user_sql, user_id)
+    async def get_current_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
+        return await db.fetch_one(sql_registry.get("get_user_by_id"), user_id)
 
+    @staticmethod
+    async def update_profile(user_id: str, profile: UserProfileUpdate) -> Dict[str, Any]:
+        updated = await db.fetch_one(sql_registry.get("update_user_profile"), user_id, profile.name, profile.email, profile.phone, profile.title, profile.avatar_url, profile.address, profile.department, profile.bio)
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+        return updated
+
+    @staticmethod
+    async def update_password(user: Dict[str, Any], password: PasswordUpdate) -> None:
+        stored = await db.fetch_one(sql_registry.get("get_user_by_email"), user["email"])
+        if not stored or not verify_password(password.current_password, stored["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
+        await db.execute(sql_registry.get("update_user_password"), user["id"], get_password_hash(password.new_password))
+
+    @staticmethod
+    async def list_users(role: Optional[str] = None) -> List[Dict[str, Any]]:
+        return await db.fetch_all(sql_registry.get("list_users"), role)

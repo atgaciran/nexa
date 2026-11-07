@@ -1,45 +1,21 @@
-from typing import Any, List, Dict
-from fastapi import APIRouter, Depends
+from typing import Any, Dict, List
 
-from app.api.deps import get_current_user
-from app.schemas.test import TestCreate, TestResponse, TestUpdateScore
+from fastapi import APIRouter, Depends, status
+from app.api.deps import get_current_admin, get_current_evaluator
+from app.schemas.test import ExamAssignmentCreate, ExamAssignmentResponse, ExamCreate, ExamResponse
 from app.services.test_service import TestService
 
 router = APIRouter()
 
+@router.get("/", response_model=List[ExamResponse])
+async def list_exams(_: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
+    return await TestService.list_exams()
 
-@router.post("/assign", response_model=TestResponse)
-async def assign_test(
-    test_in: TestCreate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """Assign a technical skill or test assessment to an applicant."""
-    return await TestService.assign_test(test_in, assigned_by_id=current_user["id"])
+@router.post("/", response_model=ExamResponse, status_code=status.HTTP_201_CREATED)
+async def create_exam(exam: ExamCreate, user: Dict[str, Any] = Depends(get_current_admin)) -> Any:
+    return await TestService.create_exam(exam, str(user["id"]))
 
-
-@router.get("/applicant/{applicant_id}", response_model=List[TestResponse])
-async def get_applicant_tests(
-    applicant_id: int,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """List all tests assigned to a specific applicant."""
-    return await TestService.get_tests_by_applicant(applicant_id)
-
-
-@router.get("/", response_model=List[TestResponse])
-async def list_all_tests(
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """List all assigned tests across the system."""
-    return await TestService.list_all_tests()
-
-
-@router.patch("/{test_id}/score")
-async def update_test_score(
-    test_id: int,
-    score_in: TestUpdateScore,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """Record test results, score, and assessment feedback."""
-    return await TestService.update_test_score(test_id, score_in)
+@router.post("/assign", response_model=ExamAssignmentResponse, status_code=status.HTTP_201_CREATED)
+async def assign_exam(assignment: ExamAssignmentCreate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
+    return await TestService.assign_exam(assignment)
 

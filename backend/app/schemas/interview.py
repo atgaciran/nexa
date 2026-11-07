@@ -1,38 +1,40 @@
-from typing import Optional
-from datetime import datetime
-from pydantic import BaseModel
+from datetime import date, datetime, time
+from typing import Literal, Optional
+from uuid import UUID
+
+from pydantic import Field
+from app.schemas.auth import ApiModel
+
+InterviewStatus = Literal["PLANLANDI", "TAMAMLANDI", "IPTAL"]
 
 
-class InterviewBase(BaseModel):
-    title: str
-    scheduled_at: datetime
-    meeting_link: Optional[str] = None
-    notes: Optional[str] = None
-
-
-class InterviewCreate(InterviewBase):
-    applicant_id: int
-    interviewer_id: Optional[int] = None
-
-
-class InterviewUpdate(BaseModel):
-    status: Optional[str] = None
-    notes: Optional[str] = None
-    rating: Optional[int] = None
-
-
-class InterviewResponse(InterviewBase):
-    id: int
-    applicant_id: int
-    applicant_name: Optional[str] = None
-    applied_position: Optional[str] = None
-    interviewer_id: Optional[int] = None
+class InterviewCreate(ApiModel):
+    applicant_id: UUID
+    interviewer_id: Optional[UUID] = None
     interviewer_name: Optional[str] = None
-    status: str
-    rating: Optional[int] = None
+    interviewer_role: Optional[Literal["ADMIN", "TEKNIK_SORUMLU"]] = None
+    scheduled_date: date
+    scheduled_time: time
+    meeting_link: str = Field(min_length=1)
+    notes: Optional[str] = None
+
+
+class InterviewUpdateStatus(ApiModel):
+    status: InterviewStatus
+    notes: Optional[str] = None
+
+
+class InterviewResponse(ApiModel):
+    id: UUID
+    applicant_id: UUID
+    applicant_name: str
+    applicant_email: Optional[str] = None
+    interviewer_id: Optional[UUID] = None
+    interviewer_name: str
+    interviewer_role: Literal["ADMIN", "TEKNIK_SORUMLU"]
+    scheduled_date: date
+    scheduled_time: time
+    meeting_link: str
+    status: InterviewStatus
+    notes: Optional[str] = None
     created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
-

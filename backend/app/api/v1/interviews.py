@@ -1,45 +1,25 @@
-from typing import Any, List, Dict
-from fastapi import APIRouter, Depends
+from typing import Any, Dict, List
+from uuid import UUID
 
-from app.api.deps import get_current_user
-from app.schemas.interview import InterviewCreate, InterviewResponse, InterviewUpdate
+from fastapi import APIRouter, Depends, HTTPException, status
+from app.api.deps import get_current_evaluator, get_current_user
+from app.schemas.interview import InterviewCreate, InterviewResponse, InterviewUpdateStatus
+from app.services.applicant_service import ApplicantService
 from app.services.interview_service import InterviewService
 
 router = APIRouter()
 
+@router.get("/", response_model=List[InterviewResponse])
+async def list_interviews(user: Dict[str, Any] = Depends(get_current_user)) -> Any:
+    applicant_id = None
+    if user["role"] == "ADAY":
+        applicant_id = str((await ApplicantService.get_applicant_for_user(user["email"]))["id"])
+    return await InterviewService.list_interviews(applicant_id)
 
-@router.post("/schedule", response_model=InterviewResponse)
-async def schedule_interview(
-    interview_in: InterviewCreate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """Schedule a video conference or in-person interview for an applicant."""
-    return await InterviewService.schedule_interview(interview_in, current_user_id=current_user["id"])
+@router.post("/", response_model=InterviewResponse, status_code=status.HTTP_201_CREATED)
+async def schedule_interview(interview: InterviewCreate, user: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
+    return await InterviewService.schedule_interview(interview, user)
 
-
-@router.get("/applicant/{applicant_id}", response_model=List[InterviewResponse])
-async def get_applicant_interviews(
-    applicant_id: int,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """Retrieve all interviews scheduled for a specific applicant."""
-    return await InterviewService.get_interviews_by_applicant(applicant_id)
-
-
-@router.get("/upcoming", response_model=List[InterviewResponse])
-async def get_upcoming_interviews(
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """Retrieve all upcoming interviews for the HR dashboard."""
-    return await InterviewService.get_upcoming_interviews()
-
-
-@router.patch("/{interview_id}")
-async def update_interview(
-    interview_id: int,
-    update_in: InterviewUpdate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Any:
-    """Update interview status, notes, or candidate evaluation rating."""
-    return await InterviewService.update_interview(interview_id, update_in)
-
+@router.patch("/{interview_id}/status", response_model=InterviewResponse)
+async def update_interview(interview_id: UUID, update: InterviewUpdateStatus, _: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
+    return await InterviewService.update_status(str(interview_id), update)
