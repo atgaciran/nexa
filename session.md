@@ -407,3 +407,75 @@ Frontend ile tam uyumlu çalışacak standart uç noktalar:
 3. **CORS:** FastAPI tarafında `allow_origins=["http://localhost:3000"]`, `allow_credentials=True` ayarlanmalıdır.
 4. **Şifreleme:** Passlib `bcrypt` kullanılmalıdır.
 5. **JSON Formatı:** Yanıtlar frontend TypeScript türleriyle (`src/types/index.ts`) uyumlu camelCase veya net snake_case anahtarlarla dönmelidir.
+
+
+---
+
+## 📌 Oturum 3: Next.js Güvenlik Yükseltmesi, Arayüz Tasarım Uyumu, Merkezi Renk Paleti, Dynamic Routes Standardı & Backend/DB Güncel Kontrolü
+- **Tarih:** 25 Kasım 2026
+- **Geliştiriciler:** Tolga Seymen (Frontend & Mimari) & Senior Developer AI Assistant
+- **Odak Noktası:** Next.js `16.4.6` güvenlik güncellemesi, tüm sayfaların arayüz tasarım görselleriyle birebir uyumlu hale getirilmesi, Tailwind CSS v4 `@theme` merkezi renk paleti, `/[kaynak]/[id]` RESTful rota standardı ve Yakup Karataş'ın 8 Kasım backend commit'i sonrası kalan DB/API görevlerinin netleştirilmesi.
+
+---
+
+### 🎯 1. TOLGA'NIN FRONTEND TARAFINDA YAPTIĞI GELİŞTİRMELER
+
+1. **Next.js Güvenlik Güncellemesi (`16.4.3` → `16.4.6`):**
+   - `next upgrade --agent=security` güvenlik uyarısı doğrultusunda `next` ve `eslint-config-next` paketleri **`16.4.6`** sürümüne yükseltildi.
+   - `next.config.ts` içine `experimental.agentUpgrade: "security"` ayarı eklendi.
+
+2. **Arayüz Tasarımlarına Tam Uyum:**
+   - **Aday Yönetimi (`/candidate`, `/tech-candidate`):** Fazladan bulunan `Puan` / `Teknik Skor` sütunu kaldırıldı; `Eklenme Tarihi`, `İsim`, `Soyisim`, `Email`, `Telefon`, `Form Durumu` sütunları ile Admin tarafında `Form Gönder` + `Görüntüle`, Teknik Sorumlu tarafında `Görüntüle` aksiyonları uygulandı.
+   - **Aday Ekle (`/candidate/new`) & Aday Detayları (`/candidate/[id]`):** Açık gri form kartı, 5 klasör sekmeli detay yapısı (`Genel Bilgiler`, `Sınavlar`, `Değerlendirmeler`, `Toplantılar`, `Yorumlar`), `Fotoğraf` alanı, satır içi `Düzenle`/`Sil`, `CV İndir` ve `Form Görüntüle` butonları eklendi.
+   - **Çift Kutulu Adaya Sınav Atama Ekranı (`/exams/[id]`):** Üstte sol/sağ aramalı aday transfer kutuları (`Kişiye Sınav Ata` ⇄ `Atamayı Kaldır`), altta `Sınav Detayları` (`Düzenle`, `Dışa Aktar`, `Sil`) ve aynı sayfa içinde soru/seçenek ekleme-silme düzenleme modu geliştirildi.
+   - **Ana Sayfa Panelleri & Sidebar:** Admin, Teknik Sorumlu ve Aday ana sayfaları tasarımdaki sade beyaz arka plan + açık gri modül kartlarına (`Yönet` / `İncele`) geçirildi; Sidebar'daki gereksiz sayı rozetleri (`badge`) kaldırıldı.
+
+3. **Merkezi Renk Paleti (`globals.css`) & Buton/Tablo Tutarlılığı:**
+   - Tailwind CSS v4 resmi `@theme` dokümantasyonuna uygun olarak tüm arayüz ve buton renkleri `frontend/src/app/globals.css` içine yüksek kontrastlı Nexa renk tonlarıyla tanımlandı (`--color-ui-export: #0d76b6`, `--color-ui-add: #047857`, `--color-ui-primary: #0d428c`, `--color-ui-danger: #dc2626`).
+   - Tüm sayfalardaki `Dışa Aktar` butonları ortak `Button` bileşeninde (standart ikon + aynı renk/boyut) tek tipleştirildi.
+   - Toplantılar ve diğer sayfalarda oluşan çift "Dışa Aktar" butonu (`CrudList` `hideExportBar = true`) ve anlık filtreleme nedeniyle gereksiz olan "Filtre Uygula" butonu kaldırıldı.
+
+4. **Next.js 16 Resmi Dynamic Routes Standardına (`/[kaynak]/[id]`) Tam Geçiş:**
+   - Gereksiz `/read/` ara klasörleri kaldırılarak tüm sistem RESTful kaynak yapısına çekildi:
+     - `/candidate/[id]` & `/tech-candidate/[id]`
+     - `/users/[id]` (Seçilen kullanıcının kendi detayını görme, rol/bilgi düzenleme ve silme sayfası — artık `/profile` yerine kendi detayına gidiyor)
+     - `/exams/[id]`
+     - `/evaluation/[id]` & `/tech-evaluation/[id]` (Modal yerine tam sayfa detay, 1-5 ölçek önizlemesi ve düzenleme/silme)
+   - Tüm dinamik sayfalarda Next.js 16 `cacheComponents: true` uyumluluğu için `use(params)` + `<Suspense>` sınırı uygulandı; `npx tsc --noEmit` **0 hata** ile doğrulandı.
+
+---
+
+### 🛠️ 2. YAKUP KARATAŞ'IN MEVCUT DURUMU VE YAPMASI GEREKENLER (GÜNCEL KONTROL)
+
+8 Kasım tarihli backend commit'i incelendi. Yakup'un `backend/app/schemas/`, `services/`, `api/v1/` ve `api/deps.py` (toplam 22 dosya) katmanlarını başarıyla yazdığı, özellikle `ApiModel` ile `snake_case` ↔ `camelCase` dönüşümünü ve RBAC güvenlik guard'larını (`get_current_admin`, `get_current_evaluator`) çok temiz kurduğu görüldü.
+
+**Ancak sistemin uçtan uca ayağa kalkması ve yeni Frontend ekranlarıyla tam çalışması için Yakup'un tamamlaması gereken 5 kritik adım bulunmaktadır:**
+
+1. **Veritabanı DDL Şemasının Doldurulması (`database/schema/01_init_schema.sql`):**
+   - Dosya şu an hâlâ boş şablon durumundadır.
+   - ⚠️ **Önemli:** Eski `database/SQL_QUERIES_GUIDE.md` dosyasındaki `SERIAL` ID ve İngilizce ENUM (`admin`, `hr`) yapısı, Yakup'un yeni yazdığı `schemas/*.py` dosyalarıyla **uyumsuzdur**.
+   - Bu nedenle `01_init_schema.sql` içerisine **Oturum 2'de belirtilen UUID tabanlı ve Türkçe ENUM'lu (`ADMIN`, `TEKNIK_SORUMLU`, `ADAY`, `YENI_BASVURU` vb.)** şema + `trg_applicant_accepted_to_user` trigger'ı yazılmalıdır.
+
+2. **Eksik Raw SQL Sorgularının Yazılması (`database/queries/*.sql`):**
+   - Mevcut `.sql` dosyaları hâlâ boş ve `database/queries/evaluations.sql` dosyası hiç oluşturulmamış.
+   - `backend/app/services/*.py` dosyalarının `sql_registry.get(...)` ile çağırdığı şu sorgular eksiksiz doldurulmalıdır (aksi halde `sql_loader.py` `KeyError` verir):
+     - **`auth.sql`:** `create_user`, `get_user_by_email`, `get_user_by_id`, `update_user_profile`, `update_user_password`, `list_users`
+     - **`applicants.sql`:** `list_applicants`, `get_applicant_by_id`, `get_applicant_by_email`, `insert_applicant`, `update_applicant_status`, `update_pre_interview_notes`, `approve_applicant_kvkk`
+     - **`evaluations.sql` (Yeni Dosya):** `list_criteria`, `insert_criteria`, `insert_evaluation`, `calculate_applicant_overall_score`
+     - **`tests.sql`:** `list_exams`, `insert_exam`, `insert_question`, `assign_exam_to_applicant`, `list_applicant_assignments`, `get_exam_with_questions`, `submit_exam_score`
+     - **`interviews.sql`:** `list_interviews`, `insert_interview`, `update_interview_status`
+     - **`ocr.sql`:** `update_applicant_cv_path`, `insert_ocr_result`, `update_applicant_from_ocr`, `get_ocr_by_applicant_id`
+
+3. **`asyncpg` JSONB Codec Ayarı (`backend/app/db/session.py`):**
+   - `test_service.py` soru eklerken `question.options` Python listesini doğrudan `asyncpg`'ye gönderiyor. `db/session.py` içindeki `create_pool` bağlantısına `init` callback'i ile `set_type_codec('jsonb', encoder=json.dumps, decoder=json.loads, schema='pg_catalog')` eklenmelidir.
+
+4. **Yeni Frontend `[id]` Detay/Düzenle/Sil Ekranları İçin Ek API Uç Noktaları:**
+   - Kullanıcı Detay (`/users/[id]`): `GET /api/v1/users/{id}`, `PUT /api/v1/users/{id}`, `DELETE /api/v1/users/{id}`
+   - Aday Detay (`/candidate/[id]`): `PUT /api/v1/applicants/{id}`, `DELETE /api/v1/applicants/{id}`
+   - Sınav Detay & Çift Kutulu Atama (`/exams/[id]`): `GET /api/v1/exams/{id}`, `PUT /api/v1/exams/{id}`, `DELETE /api/v1/exams/{id}`, `DELETE /api/v1/exams/{exam_id}/assign/{applicant_id}` (atamayı kaldır butonu için)
+   - Değerlendirme Detay (`/evaluation/[id]`): `PUT /api/v1/evaluations/criteria/{id}`, `DELETE /api/v1/evaluations/criteria/{id}`
+
+5. **Kurulum ve Canlı Test:**
+   - PostgreSQL'de `nexa_db` veritabanının oluşturulup `python -m app.db.init_db` ile tabloların üretilmesi.
+   - Örnek 3 başlangıç kullanıcısının (`ADMIN`, `TEKNIK_SORUMLU`, `ADAY`) seed olarak eklenip `http://localhost:8000/api/v1/docs` üzerinden test edilmesi.
+   - Backend hazır olduğunda Tolga'nın `frontend/.env.local` içine `BACKEND_API_URL=http://localhost:8000` tanımlayarak `AuthContext.tsx` mock verilerini canlı `/api/v1/...` API'lerine bağlaması.
