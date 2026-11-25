@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Role } from "@/types";
 
 export default function ProfilePage() {
-  const { currentUser, currentRole, updateCurrentUser, currentApplicant } = useAuth();
+  const { currentUser, currentRole, updateCurrentUser, changePassword, currentApplicant } = useAuth();
 
   // Form State
   const [formData, setFormData] = useState({
@@ -70,7 +70,7 @@ export default function ProfilePage() {
     }, 400);
   };
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError("");
 
@@ -84,9 +84,14 @@ export default function ProfilePage() {
       return;
     }
 
-    setPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
-    setPasswordSuccessToast(true);
-    setTimeout(() => setPasswordSuccessToast(false), 4000);
+    try {
+      await changePassword(passwords.currentPassword, passwords.newPassword);
+      setPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setPasswordSuccessToast(true);
+      setTimeout(() => setPasswordSuccessToast(false), 4000);
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : "Şifre güncellenemedi.");
+    }
   };
 
   const getRoleBadge = (role: Role) => {

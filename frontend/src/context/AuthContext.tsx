@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Role, User, Applicant, Exam, ExamAssignment, EvaluationCriteria, Interview, MockAccount } from '@/types';
 import { initialUsers, initialApplicants, initialExams, initialExamAssignments, initialCriteria, initialInterviews } from '@/data/mockData';
+import { api, isRemoteApiEnabled, toUser } from '@/lib/api';
 
 export const MOCK_ACCOUNTS: MockAccount[] = [
   {
@@ -58,10 +59,11 @@ interface AuthContextType {
   mockAccounts: MockAccount[];
   
   // Actions
-  login: (identifier: string, password?: string) => LoginResult;
+  login: (identifier: string, password?: string) => Promise<LoginResult>;
   logout: () => void;
   switchAccount: (userIdOrRole: string) => void;
   updateCurrentUser: (updates: Partial<User>) => void;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateUser: (id: string, updates: Partial<User>) => void;
   deleteUser: (id: string) => void;
   addApplicant: (applicant: Omit<Applicant, 'id' | 'createdAt' | 'evaluations'>) => void;
@@ -95,10 +97,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [criteria, setCriteria] = useState<EvaluationCriteria[]>(initialCriteria);
   const [interviews, setInterviews] = useState<Interview[]>(initialInterviews);
 
-  const setAuthCookies = (role: Role) => {
+  const setAuthCookies = (role: Role, token?: string) => {
     if (typeof document !== 'undefined') {
       document.cookie = `user_role=${role}; path=/; max-age=86400; SameSite=Lax`;
-      document.cookie = `token=mock-token-${role.toLowerCase()}; path=/; max-age=86400; SameSite=Lax`;
+      document.cookie = `token=${token || `mock-token-${role.toLowerCase()}`}; path=/; max-age=86400; SameSite=Lax`;
     }
   };
 
@@ -112,7 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCurrentRoleState(matchedRole);
         const found = users.find(u => u.role === matchedRole);
         if (found) setCurrentUserId(found.id);
-      } else {
+      } else if (!isRemoteApiEnabled) {
         setAuthCookies(currentRole);
       }
     }
@@ -127,6 +129,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const currentApplicant: Applicant | undefined =
     applicants.find(a => a.email === currentUser.email) || applicants[0];
 
+  // Once SQL-backed endpoints are enabled, replace fixture collections with API data.
+  useEffect(() => {
+    if (!isRemoteApiEnabled || typeof document === 'undefined' || !document.cookie.includes('token=')) return;
+
+    const hydrate = async () => {
+      try {
+        if (currentRole === 'ADAY') {
+          const [applicant, assignments, meetings] = await Promise.all([api.myStatus(), api.myExams(), api.myMeetings()]);
+          setApplicants([applicant]);
+          setExamAssignments(assignments);
+          setInterviews(meetings);
+          return;
+        }
+        const [applicantData, examData, assignmentData, criteriaData, interviewData] = await Promise.all([
+          api.listApplicants(), api.listExams(), api.listAssignments(), api.listCriteria(), api.listInterviews(),
+        ]);
+        setApplicants(applicantData);
+        setExams(examData);
+        setExamAssignments(assignmentData);
+        setCriteria(criteriaData);
+        setInterviews(interviewData);
+        if (currentRole === 'ADMIN') setUsers(await api.listUsers());
+      } catch (error) {
+        console.error('Nexa API data could not be loaded; retaining development fixtures.', error);
+      }
+    };
+    void hydrate();
+  }, [currentRole]);
+
   // Rolü doğrudan değiştir
   const setCurrentRole = (role: Role) => {
     setCurrentRoleState(role);
@@ -138,8 +169,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Login Formdan Rol Bazlı Giriş Yapma
-  const login = (identifier: string, _password?: string): LoginResult => {
+  const login = async (identifier: string, password?: string): Promise<LoginResult> => {
     const cleanId = identifier.trim().toLowerCase();
+
+    if (isRemoteApiEnabled) {
+      try {
+        const session = await api.login(cleanId, password || '');
+        const user = toUser(session.user);
+        setUsers((previous) => [user, ...previous.filter((item) => item.id !== user.id)]);
+        setCurrentUserId(user.id);
+        setCurrentRoleState(user.role);
+        setAuthCookies(user.role, session.accessToken);
+        const targetPath = user.role === 'ADMIN' ? '/admin-dashboard' : user.role === 'TEKNIK_SORUMLU' ? '/supervisor-dashboard' : '/my-status';
+        return { success: true, role: user.role, targetPath };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Giriş yapılamadı.' };
+      }
+    }
 
     // 1. E-posta ile tam eşleşme
     let found = users.find(u => u.email.toLowerCase() === cleanId);
@@ -211,6 +257,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Mevcut kullanıcının profil bilgilerini güncelleme
   const updateCurrentUser = (updates: Partial<User>) => {
+    if (isRemoteApiEnabled) void api.updateProfile(updates).catch(console.error);
     setUsers(prev => prev.map(u => {
       if (u.id === currentUser.id) {
         return { ...u, ...updates };
@@ -243,8 +290,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    if (isRemoteApiEnabled) await api.changePassword(currentPassword, newPassword);
+  };
+
   // Herhangi bir kullanıcının bilgilerini güncelleme (Admin)
   const updateUser = (id: string, updates: Partial<User>) => {
+    if (isRemoteApiEnabled) void api.updateUser(id, updates).catch(console.error);
     setUsers(prev => prev.map(u => (u.id === id ? { ...u, ...updates } : u)));
     if (id === currentUser.id && updates.role && updates.role !== currentRole) {
       setCurrentRoleState(updates.role);
@@ -255,11 +307,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Kullanıcı silme (Admin)
   const deleteUser = (id: string) => {
     if (id === currentUser.id) return;
+    if (isRemoteApiEnabled) void api.deleteUser(id).catch(console.error);
     setUsers(prev => prev.filter(u => u.id !== id));
   };
 
   // Yeni Aday Ekleme (Admin)
   const addApplicant = (newApp: Omit<Applicant, 'id' | 'createdAt' | 'evaluations'>) => {
+    if (isRemoteApiEnabled) void api.createApplicant(newApp).catch(console.error);
     const created: Applicant = {
       ...newApp,
       id: `app-${Date.now()}`,
@@ -273,17 +327,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Aday Bilgilerini Güncelleme
   const updateApplicant = (id: string, updates: Partial<Applicant>) => {
+    if (isRemoteApiEnabled) void api.updateApplicant(id, updates).catch(console.error);
     setApplicants(prev => prev.map(app => (app.id === id ? { ...app, ...updates } : app)));
   };
 
   // Aday Silme
   const deleteApplicant = (id: string) => {
+    if (isRemoteApiEnabled) void api.deleteApplicant(id).catch(console.error);
     setApplicants(prev => prev.filter(app => app.id !== id));
     setExamAssignments(prev => prev.filter(ea => ea.applicantId !== id));
   };
 
   // Aday Kabul Edildi / Reddedildi Durumunu Güncelleme
   const updateApplicantStatus = (id: string, status: Applicant['status']) => {
+    if (isRemoteApiEnabled) void api.updateApplicantStatus(id, status).catch(console.error);
     setApplicants(prev => prev.map(app => {
       if (app.id === id) {
         return { ...app, status };
@@ -316,11 +373,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Ön Görüşme Notları Ekleme (Admin)
   const addPreInterviewNotes = (id: string, notes: string) => {
+    if (isRemoteApiEnabled) void api.updateApplicantNotes(id, notes).catch(console.error);
     setApplicants(prev => prev.map(app => (app.id === id ? { ...app, preInterviewNotes: notes } : app)));
   };
 
   // Değerlendirme & Yorum Ekleme (Admin ve Teknik Sorumlu)
   const addEvaluation = (applicantId: string, evaluation: { criteriaTitle: string; score: number; maxScore: number; comment: string }) => {
+    if (isRemoteApiEnabled) void api.createEvaluation({ applicantId, ...evaluation }).catch(console.error);
     const newEval = {
       id: `eval-${Date.now()}`,
       ...evaluation,
@@ -342,6 +401,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Yeni Sınav Ekleme (Admin)
   const addExam = (exam: Omit<Exam, 'id' | 'createdAt'>) => {
+    if (isRemoteApiEnabled) void api.createExam(exam).catch(console.error);
     const newExam: Exam = {
       ...exam,
       id: `exam-${Date.now()}`,
@@ -352,6 +412,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Sınav Güncelleme (Admin)
   const updateExam = (examId: string, updates: Partial<Exam>) => {
+    if (isRemoteApiEnabled) void api.updateExam(examId, updates).catch(console.error);
     setExams(prev => prev.map(e => (e.id === examId ? { ...e, ...updates } : e)));
     if (updates.title || updates.type) {
       setExamAssignments(prev => prev.map(ea =>
@@ -364,12 +425,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Sınav Silme (Admin)
   const deleteExam = (examId: string) => {
+    if (isRemoteApiEnabled) void api.deleteExam(examId).catch(console.error);
     setExams(prev => prev.filter(e => e.id !== examId));
     setExamAssignments(prev => prev.filter(ea => ea.examId !== examId));
   };
 
   // Sınav - Aday Atama (Admin)
   const assignExamToApplicant = (examId: string, applicantId: string) => {
+    if (isRemoteApiEnabled) void api.assignExam(examId, applicantId).catch(console.error);
     const exam = exams.find(e => e.id === examId);
     const applicant = applicants.find(a => a.id === applicantId);
     if (!exam || !applicant) return;
@@ -392,6 +455,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Sınav Atamasını Kaldırma (Admin)
   const unassignExamFromApplicant = (examId: string, applicantId: string) => {
+    if (isRemoteApiEnabled) void api.unassignExam(examId, applicantId).catch(console.error);
     setExamAssignments(prev => prev.filter(ea => !(ea.examId === examId && ea.applicantId === applicantId)));
     setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, assignedExamsCount: Math.max(0, (a.assignedExamsCount || 1) - 1) } : a));
   };
@@ -408,6 +472,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Değerlendirme Başlığı & Puanı Ekleme (Admin ve Teknik Sorumlu)
   const addCriteria = (crit: Omit<EvaluationCriteria, 'id'>) => {
+    if (isRemoteApiEnabled) void api.createCriteria(crit).catch(console.error);
     const newCrit: EvaluationCriteria = {
       ...crit,
       id: `crit-${Date.now()}`,
@@ -417,16 +482,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Değerlendirme Kriteri Güncelleme
   const updateCriteria = (id: string, updates: Partial<EvaluationCriteria>) => {
+    if (isRemoteApiEnabled) void api.updateCriteria(id, updates).catch(console.error);
     setCriteria(prev => prev.map(c => (c.id === id ? { ...c, ...updates } : c)));
   };
 
   // Değerlendirme Kriteri Silme
   const deleteCriteria = (id: string) => {
+    if (isRemoteApiEnabled) void api.deleteCriteria(id).catch(console.error);
     setCriteria(prev => prev.filter(c => c.id !== id));
   };
 
   // Online Görüşme / Mülakat Planlama
   const scheduleInterview = (interview: Omit<Interview, 'id'>) => {
+    if (isRemoteApiEnabled) void api.createInterview(interview).catch(console.error);
     const newInt: Interview = {
       ...interview,
       id: `int-${Date.now()}`,
@@ -436,6 +504,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Aday KVKK Onayı
   const approveKVKK = (applicantId: string) => {
+    if (isRemoteApiEnabled) void api.approveKvkk(applicantId).catch(console.error);
     setApplicants(prev => prev.map(a => {
       if (a.id === applicantId) {
         return { ...a, kvkkApproved: true, kvkkApprovedAt: new Date().toISOString().replace('T', ' ').slice(0, 16) };
@@ -462,6 +531,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         switchAccount,
         updateCurrentUser,
+        changePassword,
         updateUser,
         deleteUser,
         addApplicant,

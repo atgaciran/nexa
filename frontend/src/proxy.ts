@@ -16,7 +16,7 @@ import type { NextRequest } from 'next/server';
 const BACKEND_BASE_URL =
   process.env.BACKEND_API_URL ||
   process.env.NEXT_PUBLIC_BACKEND_URL ||
-  'http://192.168.10.235:8080';
+  'http://localhost:8000';
 
 // CORS yapılandırması
 const CORS_HEADERS = {

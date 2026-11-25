@@ -24,8 +24,8 @@ export default function LoginForm() {
     setErrorMessage("");
     setIsLoading(true);
 
-    setTimeout(() => {
-      const result = login(identifier, password);
+    setTimeout(async () => {
+      const result = await login(identifier, password);
 
       if (result.success && result.targetPath) {
         router.push(result.targetPath);

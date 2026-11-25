@@ -18,6 +18,13 @@ class CriteriaResponse(CriteriaCreate):
     created_at: Optional[datetime] = None
 
 
+class CriteriaUpdate(ApiModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    category: Optional[Literal["TEKNIK", "GENEL", "ILETISIM"]] = None
+    max_score: Optional[int] = Field(default=None, gt=0)
+    description: Optional[str] = None
+
+
 class EvaluationCreate(ApiModel):
     applicant_id: UUID
     criteria_id: Optional[UUID] = None

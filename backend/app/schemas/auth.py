@@ -47,6 +47,11 @@ class UserProfileUpdate(ApiModel):
     bio: Optional[str] = None
 
 
+class UserAdminUpdate(UserProfileUpdate):
+    role: Optional[Role] = None
+    is_active: Optional[bool] = None
+
+
 class PasswordUpdate(ApiModel):
     current_password: str
     new_password: str = Field(min_length=8, max_length=128)

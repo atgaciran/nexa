@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException, status
 from app.db.session import db
 from app.db.sql_loader import sql_registry
-from app.schemas.applicant import ApplicantCreate
+from app.schemas.applicant import ApplicantCreate, ApplicantUpdate
 
 
 class ApplicantService:
@@ -21,6 +21,23 @@ class ApplicantService:
     @staticmethod
     async def create_applicant(applicant: ApplicantCreate) -> Dict[str, Any]:
         return await db.fetch_one(sql_registry.get("insert_applicant"), applicant.first_name, applicant.last_name, applicant.email, applicant.phone, applicant.address, applicant.applied_position, applicant.status)
+
+    @staticmethod
+    async def update_applicant(applicant_id: str, applicant: ApplicantUpdate) -> Dict[str, Any]:
+        result = await db.fetch_one(
+            sql_registry.get("update_applicant"), applicant_id, applicant.first_name,
+            applicant.last_name, applicant.email, applicant.phone, applicant.address,
+            applicant.applied_position,
+        )
+        if not result:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Applicant not found.")
+        return result
+
+    @staticmethod
+    async def delete_applicant(applicant_id: str) -> None:
+        result = await db.fetch_one(sql_registry.get("delete_applicant"), applicant_id)
+        if not result:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Applicant not found.")
 
     @staticmethod
     async def update_status(applicant_id: str, new_status: str) -> Dict[str, Any]:

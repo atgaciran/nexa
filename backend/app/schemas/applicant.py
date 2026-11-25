@@ -32,6 +32,15 @@ class ApplicantCreate(ApplicantBase):
     status: ApplicantStatus = "YENI_BASVURU"
 
 
+class ApplicantUpdate(ApiModel):
+    first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    last_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = Field(default=None, min_length=1, max_length=30)
+    address: Optional[str] = None
+    applied_position: Optional[str] = Field(default=None, min_length=1, max_length=150)
+
+
 class ApplicantUpdateStatus(ApiModel):
     status: ApplicantStatus
 

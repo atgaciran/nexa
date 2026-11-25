@@ -1,9 +1,10 @@
+import json
 from typing import Any, Dict, List
 
 from fastapi import HTTPException, status
 from app.db.session import db
 from app.db.sql_loader import sql_registry
-from app.schemas.test import ExamAssignmentCreate, ExamCreate, ExamSubmission
+from app.schemas.test import ExamAssignmentCreate, ExamCreate, ExamSubmission, ExamUpdate
 
 
 class TestService:
@@ -21,8 +22,44 @@ class TestService:
         return created
 
     @staticmethod
+    async def get_exam(exam_id: str) -> Dict[str, Any]:
+        exam = await db.fetch_one(sql_registry.get("get_exam_by_id"), exam_id)
+        if not exam:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
+        return exam
+
+    @staticmethod
+    async def update_exam(exam_id: str, exam: ExamUpdate) -> Dict[str, Any]:
+        updated = await db.fetch_one(
+            sql_registry.get("update_exam"), exam_id, exam.title, exam.type,
+            exam.description, exam.duration_minutes, exam.passing_score,
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
+        if exam.questions is not None:
+            questions = [question.model_dump() for question in exam.questions]
+            await db.execute(sql_registry.get("replace_exam_questions"), exam_id, json.dumps(questions))
+        return updated
+
+    @staticmethod
+    async def delete_exam(exam_id: str) -> None:
+        deleted = await db.fetch_one(sql_registry.get("delete_exam"), exam_id)
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
+
+    @staticmethod
     async def assign_exam(assignment: ExamAssignmentCreate) -> Dict[str, Any]:
         return await db.fetch_one(sql_registry.get("assign_exam_to_applicant"), assignment.exam_id, assignment.applicant_id)
+
+    @staticmethod
+    async def list_assignments() -> List[Dict[str, Any]]:
+        return await db.fetch_all(sql_registry.get("list_exam_assignments"))
+
+    @staticmethod
+    async def unassign_exam(exam_id: str, applicant_id: str) -> None:
+        deleted = await db.fetch_one(sql_registry.get("unassign_exam_from_applicant"), exam_id, applicant_id)
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")
 
     @staticmethod
     async def list_applicant_assignments(applicant_id: str) -> List[Dict[str, Any]]:

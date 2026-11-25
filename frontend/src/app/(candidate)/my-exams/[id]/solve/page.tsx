@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useState, use, Suspense } from "react";
+import React, { useEffect, useState, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/buttons/Button";
+import { api, isRemoteApiEnabled } from "@/lib/api";
 
 const sampleQuestions = [
   {
-    id: 1,
+    id: "1",
     text: "İlişkisel veritabanlarında (RDBMS) birincil anahtar (Primary Key) ile ilgili hangisi doğrudur?",
     options: [
       "Tekil (unique) olmalıdır ve NULL değer alamaz.",
@@ -18,7 +19,7 @@ const sampleQuestions = [
     correctOption: 0,
   },
   {
-    id: 2,
+    id: "2",
     text: "Next.js Route Group yapısında klasör isimleri parantez içine yazıldığında (ör: (admin)) ne olur?",
     options: [
       "URL linkine klasör adı dahil edilmez, rota yolunu temiz tutar.",
@@ -29,7 +30,7 @@ const sampleQuestions = [
     correctOption: 0,
   },
   {
-    id: 3,
+    id: "3",
     text: "Büyük veri setlerinde sorgu performansını artırmak için öncelikle hangisi yapılmalıdır?",
     options: [
       "Sık filtrelenen ve JOIN yapılan sütunlara indeks (Index) eklenmeli.",
@@ -40,7 +41,7 @@ const sampleQuestions = [
     correctOption: 0,
   },
   {
-    id: 4,
+    id: "4",
     text: "Bir yazılım geliştirme sürecinde ekip içi iletişim ve kod kalitesi için hangisi en uygundur?",
     options: [
       "Kod gözden geçirme (Code Review) ve açık teknik iletişim süreçlerini benimsemek.",
@@ -64,8 +65,21 @@ function CandidateSolveExamContent({
   const assignment = examAssignments.find((a) => a.id === resolvedParams.id);
 
   const [currentPage, setCurrentPage] = useState(1);
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [answers, setAnswers] = useState<Record<string, number>>({});
   const [isSaved, setIsSaved] = useState(false);
+  const [remoteQuestions, setRemoteQuestions] = useState<typeof sampleQuestions | null>(null);
+
+  useEffect(() => {
+    if (!isRemoteApiEnabled || !assignment) return;
+    void api.getExamForSolving(assignment.id)
+      .then((result) => setRemoteQuestions(result.questions.map((question) => ({
+        id: question.id,
+        text: question.questionText,
+        options: question.options,
+        correctOption: -1,
+      }))))
+      .catch(console.error);
+  }, [assignment]);
 
   if (!assignment) {
     return (
@@ -78,20 +92,31 @@ function CandidateSolveExamContent({
     );
   }
 
-  const totalQuestions = sampleQuestions.length;
-  const currentQ = sampleQuestions[currentPage - 1];
+  const questions = remoteQuestions ?? sampleQuestions;
+  const totalQuestions = questions.length;
+  const currentQ = questions[currentPage - 1];
 
   const handleSelectOption = (optIndex: number) => {
     setAnswers((prev) => ({
       ...prev,
-      [currentPage - 1]: optIndex,
+      [String(currentQ.id)]: optIndex,
     }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isRemoteApiEnabled) {
+      try {
+        const result = await api.submitExam(assignment.id, answers);
+        completeExam(assignment.id, result.score ?? 0);
+        setIsSaved(true);
+      } catch (error) {
+        console.error(error);
+      }
+      return;
+    }
     let correctCount = 0;
-    sampleQuestions.forEach((q, idx) => {
-      if (answers[idx] === q.correctOption) {
+    questions.forEach((q) => {
+      if (answers[String(q.id)] === q.correctOption) {
         correctCount++;
       }
     });
@@ -157,7 +182,7 @@ function CandidateSolveExamContent({
                   <label
                     key={optIdx}
                     className={`flex items-center gap-3 p-3 rounded border text-sm cursor-pointer transition-colors ${
-                      answers[currentPage - 1] === optIdx
+                      answers[String(currentQ.id)] === optIdx
                         ? "bg-blue-50 border-blue-500 font-semibold text-blue-900"
                         : "bg-gray-50 border-gray-200 hover:bg-gray-100 text-gray-800"
                     }`}
@@ -165,7 +190,7 @@ function CandidateSolveExamContent({
                     <input
                       type="radio"
                       name={`question-${currentQ.id}`}
-                      checked={answers[currentPage - 1] === optIdx}
+                      checked={answers[String(currentQ.id)] === optIdx}
                       onChange={() => handleSelectOption(optIdx)}
                       className="accent-[#0d428c] cursor-pointer"
                     />
@@ -193,7 +218,7 @@ function CandidateSolveExamContent({
                     className={`w-8 h-8 rounded border text-sm cursor-pointer ${
                       pageNum === currentPage
                         ? "bg-gray-800 text-white font-bold"
-                        : answers[pageNum - 1] !== undefined
+                        : answers[String(questions[pageNum - 1].id)] !== undefined
                         ? "bg-blue-100 text-blue-800 border-blue-300"
                         : "bg-white text-gray-800 border-gray-300"
                     }`}

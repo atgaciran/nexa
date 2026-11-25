@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.session import db
 from app.db.sql_loader import sql_registry
-from app.schemas.auth import PasswordUpdate, UserCreate, UserLogin, UserProfileUpdate
+from app.schemas.auth import PasswordUpdate, UserAdminUpdate, UserCreate, UserLogin, UserProfileUpdate
 
 
 class AuthService:
@@ -45,3 +45,20 @@ class AuthService:
     @staticmethod
     async def list_users(role: Optional[str] = None) -> List[Dict[str, Any]]:
         return await db.fetch_all(sql_registry.get("list_users"), role)
+
+    @staticmethod
+    async def update_user(user_id: str, user: UserAdminUpdate) -> Dict[str, Any]:
+        updated = await db.fetch_one(
+            sql_registry.get("update_user"), user_id, user.name, user.email, user.phone,
+            user.title, user.avatar_url, user.address, user.department, user.bio,
+            user.role, user.is_active,
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+        return updated
+
+    @staticmethod
+    async def delete_user(user_id: str) -> None:
+        deleted = await db.fetch_one(sql_registry.get("delete_user"), user_id)
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")

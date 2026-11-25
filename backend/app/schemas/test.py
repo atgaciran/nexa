@@ -34,6 +34,15 @@ class ExamCreate(ApiModel):
     questions: List[ExamQuestionCreate] = Field(default_factory=list)
 
 
+class ExamUpdate(ApiModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    type: Optional[ExamType] = None
+    description: Optional[str] = None
+    duration_minutes: Optional[int] = Field(default=None, gt=0)
+    passing_score: Optional[int] = Field(default=None, ge=0, le=100)
+    questions: Optional[List[ExamQuestionCreate]] = None
+
+
 class ExamResponse(ApiModel):
     id: UUID
     title: str

@@ -1,9 +1,9 @@
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from app.api.deps import get_current_admin, get_current_evaluator, get_current_user
-from app.schemas.applicant import ApplicantCreate, ApplicantResponse, ApplicantUpdateStatus, PreInterviewNotesUpdate
+from app.schemas.applicant import ApplicantCreate, ApplicantResponse, ApplicantUpdate, ApplicantUpdateStatus, PreInterviewNotesUpdate
 from app.services.applicant_service import ApplicantService
 
 router = APIRouter()
@@ -15,6 +15,15 @@ async def list_applicants(search: Optional[str] = None, status_filter: Optional[
 @router.post("/", response_model=ApplicantResponse, status_code=status.HTTP_201_CREATED)
 async def create_applicant(applicant: ApplicantCreate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
     return await ApplicantService.create_applicant(applicant)
+
+@router.patch("/{applicant_id}", response_model=ApplicantResponse)
+async def update_applicant(applicant_id: UUID, applicant: ApplicantUpdate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
+    return await ApplicantService.update_applicant(str(applicant_id), applicant)
+
+@router.delete("/{applicant_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_applicant(applicant_id: UUID, _: Dict[str, Any] = Depends(get_current_admin)) -> Response:
+    await ApplicantService.delete_applicant(str(applicant_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @router.get("/{applicant_id}", response_model=ApplicantResponse)
 async def get_applicant(applicant_id: UUID, _: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
