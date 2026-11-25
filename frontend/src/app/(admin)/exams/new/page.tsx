@@ -3,72 +3,64 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { ExamType } from "@/types";
-import { Button } from "@/components/ui/buttons/Button";
-
-type Question = {
-  id: number;
-  text: string;
-  options: string[];
-  correctOption: number;
-};
+import { ExamQuestion, ExamType } from "@/types";
 
 export default function NewExamPage() {
   const router = useRouter();
   const { addExam } = useAuth();
 
   const [title, setTitle] = useState("");
-  const [type, setType] = useState<ExamType>("TEKNIK");
+  const [type, setType] = useState<ExamType>("INGILIZCE");
   const [description, setDescription] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [passingScore, setPassingScore] = useState(70);
 
-  const [questions, setQuestions] = useState<Question[]>([
+  const [questions, setQuestions] = useState<ExamQuestion[]>([
     {
-      id: 1,
-      text: "Örnek Soru: İlişkisel veritabanlarında birincil anahtarın (Primary Key) temel özelliği nedir?",
-      options: [
-        "Tekil (benzersiz) ve null olamaz",
-        "Birden fazla satırda aynı değeri alabilir",
-        "Sadece yabancı anahtar referansıyla tanımlanır",
-        "İsteğe bağlı olarak boş bırakılabilir",
-      ],
-      correctOption: 0,
+      id: "q-1",
+      text: "",
+      options: ["1. Seçenek", "2. Seçenek"],
+      correctOptionIndex: 0,
     },
   ]);
 
   const addQuestion = () => {
-    setQuestions([
-      ...questions,
+    setQuestions((prev) => [
+      ...prev,
       {
-        id: Date.now(),
+        id: `q-${Date.now()}`,
         text: "",
-        options: ["Seçenek A", "Seçenek B", "Seçenek C", "Seçenek D"],
-        correctOption: 0,
+        options: ["1. Seçenek", "2. Seçenek"],
+        correctOptionIndex: 0,
       },
     ]);
   };
 
-  const removeQuestion = (index: number) => {
-    setQuestions(questions.filter((_, i) => i !== index));
+  const removeQuestion = (qIdx: number) => {
+    if (questions.length <= 1) return;
+    setQuestions((prev) => prev.filter((_, i) => i !== qIdx));
   };
 
-  const updateQuestionText = (index: number, text: string) => {
-    const updated = [...questions];
-    updated[index].text = text;
-    setQuestions(updated);
+  const addOption = (qIdx: number) => {
+    setQuestions((prev) =>
+      prev.map((q, i) =>
+        i === qIdx ? { ...q, options: [...q.options, `${q.options.length + 1}. Seçenek`] } : q
+      )
+    );
   };
 
-  const updateOptionText = (qIndex: number, oIndex: number, text: string) => {
-    const updated = [...questions];
-    updated[qIndex].options[oIndex] = text;
-    setQuestions(updated);
-  };
-
-  const updateCorrectOption = (qIndex: number, oIndex: number) => {
-    const updated = [...questions];
-    updated[qIndex].correctOption = oIndex;
-    setQuestions(updated);
+  const removeOption = (qIdx: number, oIdx: number) => {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== qIdx || q.options.length <= 2) return q;
+        const nextOptions = q.options.filter((_, idx) => idx !== oIdx);
+        return {
+          ...q,
+          options: nextOptions,
+          correctOptionIndex: Math.min(q.correctOptionIndex, nextOptions.length - 1),
+        };
+      })
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -85,177 +77,205 @@ export default function NewExamPage() {
       durationMinutes: Number(durationMinutes),
       questionCount: questions.length,
       passingScore: Number(passingScore),
+      questions,
     });
 
-    alert("Sınav başarıyla oluşturuldu!");
     router.push("/exams");
   };
 
   return (
-    <main className="flex-1 p-6 overflow-y-auto">
-      <div className="w-full max-w-4xl mx-auto mb-6">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 hover:bg-gray-200 rounded text-gray-700 cursor-pointer"
-            aria-label="Geri Dön"
+    <form onSubmit={handleSubmit} className="max-w-4xl mx-auto pt-2 pb-12 space-y-6">
+      {/* Üst Geri Oku ve Tür Seçici */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="p-1.5 text-black hover:bg-gray-100 rounded transition-colors cursor-pointer"
+          aria-label="Geri Dön"
+        >
+          <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+          </svg>
+        </button>
+
+        <div className="flex items-center gap-3 text-xs">
+          <select
+            value={type}
+            onChange={(e) => setType(e.target.value as ExamType)}
+            className="border border-gray-300 rounded px-2.5 py-1.5 bg-white text-gray-800 outline-none focus:border-[#254e7a]"
           >
-            <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <h1 className="text-2xl font-bold tracking-tight text-black">Yeni Sınav Oluştur</h1>
+            <option value="INGILIZCE">İngilizce</option>
+            <option value="TEKNIK">Teknik</option>
+            <option value="KARAKTER">Karakter</option>
+          </select>
+          <input
+            type="number"
+            min={5}
+            max={180}
+            value={durationMinutes}
+            onChange={(e) => setDurationMinutes(Number(e.target.value))}
+            title="Süre (Dakika)"
+            className="w-20 border border-gray-300 rounded px-2 py-1.5 bg-white text-gray-800 outline-none"
+          />
+          <span className="text-gray-500">dk</span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={passingScore}
+            onChange={(e) => setPassingScore(Number(e.target.value))}
+            title="Baraj Puanı (%)"
+            className="w-16 border border-gray-300 rounded px-2 py-1.5 bg-white text-gray-800 outline-none"
+          />
+          <span className="text-gray-500">% baraj</span>
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-lg shadow p-6 border border-gray-200">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-4 bg-gray-50 p-4 rounded border border-gray-200">
-              <div>
-                <label className="block text-sm font-semibold text-gray-800 mb-1">Sınav Başlığı *</label>
+      {/* Başlık ve Sınav Açıklaması Kartı (Mockup: exams_addexam.jpg) */}
+      <div className="bg-[#F6F6F6] rounded-md overflow-hidden border border-gray-200/80">
+        <div className="p-3 border-b border-gray-200">
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Başlık"
+            className="w-full text-center text-sm font-bold text-black placeholder-gray-700 bg-transparent outline-none"
+          />
+        </div>
+        <div className="p-3">
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Sınav Açıklaması"
+            className="w-full text-xs text-gray-800 placeholder-gray-600 bg-transparent outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Sorular */}
+      <div className="space-y-5">
+        {questions.map((q, qIdx) => (
+          <div key={q.id} className="bg-[#F6F6F6] rounded-sm overflow-hidden border border-gray-200/80">
+            <div className="bg-[#E5E5E5] px-4 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-1">
+                <span className="text-xs font-bold text-black">{qIdx + 1}. Soru</span>
                 <input
                   type="text"
                   required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Örn: SQL & Veritabanı Mimarisi Değerlendirme Testi"
-                  className="w-full border rounded px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0d428c]"
+                  value={q.text}
+                  onChange={(e) =>
+                    setQuestions((prev) =>
+                      prev.map((item, i) => (i === qIdx ? { ...item, text: e.target.value } : item))
+                    )
+                  }
+                  placeholder="Soru metnini yazınız..."
+                  className="flex-1 text-xs font-medium text-black bg-transparent outline-none"
                 />
               </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-gray-800 mb-1">Açıklama</label>
-                <textarea
-                  rows={2}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Sınavın amacı ve adaya yönelik yönergeler..."
-                  className="w-full border rounded px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0d428c]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-800 mb-1">Sınav Türü *</label>
-                  <select
-                    value={type}
-                    onChange={(e) => setType(e.target.value as ExamType)}
-                    className="w-full border rounded px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0d428c]"
-                  >
-                    <option value="KARAKTER">Karakter Analizi</option>
-                    <option value="TEKNIK">Teknik Sınav</option>
-                    <option value="INGILIZCE">İngilizce Testi</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-800 mb-1">Sınav Süresi (Dakika) *</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={180}
-                    required
-                    value={durationMinutes}
-                    onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                    className="w-full border rounded px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0d428c]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-800 mb-1">Baraj Puanı (%) *</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    required
-                    value={passingScore}
-                    onChange={(e) => setPassingScore(Number(e.target.value))}
-                    className="w-full border rounded px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#0d428c]"
-                  />
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => removeQuestion(qIdx)}
+                className="text-red-600 hover:text-red-800 cursor-pointer p-1"
+                title="Soruyu Sil"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
             </div>
 
-            {/* Sorular Başlığı */}
-            <div className="border-t pt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-bold text-black">Test Soruları ({questions.length})</h2>
-                <Button type="button" variant="secondary" size="sm" onClick={addQuestion}>
-                  + Soru Ekle
-                </Button>
-              </div>
-
-              <div className="space-y-6">
-                {questions.map((q, qIndex) => (
-                  <div
-                    key={q.id || qIndex}
-                    className="border-2 border-blue-400 rounded-lg bg-white shadow-sm overflow-hidden"
-                  >
-                    <div className="flex justify-between items-center bg-gray-100 px-4 py-2 font-semibold text-sm">
-                      <span>{qIndex + 1}. Soru</span>
-                      {questions.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeQuestion(qIndex)}
-                          className="text-red-500 hover:text-red-700 font-bold text-sm cursor-pointer"
-                        >
-                          ✕ Soruyu Sil
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="p-4 space-y-3">
-                      <input
-                        type="text"
-                        required
-                        value={q.text}
-                        onChange={(e) => updateQuestionText(qIndex, e.target.value)}
-                        placeholder="Soru metnini yazınız..."
-                        className="w-full border rounded p-2 text-sm focus:outline-none focus:border-[#0d428c]"
-                      />
-
-                      <div className="space-y-2 mt-2">
-                        <span className="text-xs font-semibold text-gray-500">
-                          Seçenekler (Doğru seçeneği radyo butondan işaretleyiniz):
-                        </span>
-                        {q.options.map((opt, oIndex) => (
-                          <div key={oIndex} className="flex items-center gap-2 bg-gray-50 rounded p-1.5 border">
-                            <input
-                              type="radio"
-                              name={`correct-option-${qIndex}`}
-                              checked={q.correctOption === oIndex}
-                              onChange={() => updateCorrectOption(qIndex, oIndex)}
-                              className="accent-[#0d428c] cursor-pointer"
-                            />
-                            <input
-                              type="text"
-                              required
-                              value={opt}
-                              onChange={(e) => updateOptionText(qIndex, oIndex, e.target.value)}
-                              placeholder={`${oIndex + 1}. Seçenek metni`}
-                              className="flex-1 border-none bg-transparent text-sm focus:outline-none"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+            <div className="divide-y divide-gray-200">
+              {q.options.map((opt, oIdx) => (
+                <div key={oIdx} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 flex-1">
+                    <input
+                      type="radio"
+                      name={`correct-option-${qIdx}`}
+                      checked={q.correctOptionIndex === oIdx}
+                      onChange={() =>
+                        setQuestions((prev) =>
+                          prev.map((item, i) =>
+                            i === qIdx ? { ...item, correctOptionIndex: oIdx } : item
+                          )
+                        )
+                      }
+                      className="w-4 h-4 accent-[#254e7a] cursor-pointer"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={opt}
+                      onChange={(e) =>
+                        setQuestions((prev) =>
+                          prev.map((item, i) =>
+                            i === qIdx
+                              ? {
+                                  ...item,
+                                  options: item.options.map((o, idx) =>
+                                    idx === oIdx ? e.target.value : o
+                                  ),
+                                }
+                              : item
+                          )
+                        )
+                      }
+                      className="flex-1 text-xs font-semibold text-gray-900 bg-transparent outline-none"
+                    />
                   </div>
-                ))}
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => removeOption(qIdx, oIdx)}
+                    className="text-black hover:text-red-600 font-bold text-sm px-1 cursor-pointer"
+                    title="Seçeneği Sil"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
 
-            <div className="flex justify-end gap-3 pt-4 border-t">
-              <Button type="button" variant="cancel" size="sm" onClick={() => router.back()}>
-                Vazgeç
-              </Button>
-              <Button type="submit" variant="save" size="sm">
-                Sınavı Kaydet
-              </Button>
+              <button
+                type="button"
+                onClick={() => addOption(qIdx)}
+                className="w-full px-4 py-2.5 text-left text-xs font-semibold text-black hover:bg-gray-200/60 flex items-center gap-3 cursor-pointer"
+              >
+                <span className="text-base leading-none">+</span>
+                <span>Seçenek ekle</span>
+              </button>
             </div>
-          </form>
-        </div>
+          </div>
+        ))}
       </div>
-    </main>
+
+      {/* Soru Ekle */}
+      <div>
+        <button
+          type="button"
+          onClick={addQuestion}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded bg-[#EBEBEB] hover:bg-gray-200 text-xs font-bold text-black transition-colors cursor-pointer"
+        >
+          <span className="text-base leading-none">+</span>
+          <span>Soru Ekle</span>
+        </button>
+      </div>
+
+      {/* Alt Sil / Kaydet Butonları */}
+      <div className="flex justify-end gap-3 pt-6">
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="px-7 py-2 rounded bg-[#B30000] hover:bg-[#910000] text-white text-xs font-semibold transition-colors cursor-pointer"
+        >
+          Sil
+        </button>
+        <button
+          type="submit"
+          className="px-7 py-2 rounded bg-[#6A9970] hover:bg-[#56825B] text-white text-xs font-semibold transition-colors cursor-pointer"
+        >
+          Kaydet
+        </button>
+      </div>
+    </form>
   );
 }

@@ -62,14 +62,23 @@ interface AuthContextType {
   logout: () => void;
   switchAccount: (userIdOrRole: string) => void;
   updateCurrentUser: (updates: Partial<User>) => void;
+  updateUser: (id: string, updates: Partial<User>) => void;
+  deleteUser: (id: string) => void;
   addApplicant: (applicant: Omit<Applicant, 'id' | 'createdAt' | 'evaluations'>) => void;
+  updateApplicant: (id: string, updates: Partial<Applicant>) => void;
+  deleteApplicant: (id: string) => void;
   updateApplicantStatus: (id: string, status: Applicant['status']) => void;
   addPreInterviewNotes: (id: string, notes: string) => void;
   addEvaluation: (applicantId: string, evaluation: { criteriaTitle: string; score: number; maxScore: number; comment: string }) => void;
   addExam: (exam: Omit<Exam, 'id' | 'createdAt'>) => void;
+  updateExam: (examId: string, updates: Partial<Exam>) => void;
+  deleteExam: (examId: string) => void;
   assignExamToApplicant: (examId: string, applicantId: string) => void;
+  unassignExamFromApplicant: (examId: string, applicantId: string) => void;
   completeExam: (assignmentId: string, score: number) => void;
   addCriteria: (crit: Omit<EvaluationCriteria, 'id'>) => void;
+  updateCriteria: (id: string, updates: Partial<EvaluationCriteria>) => void;
+  deleteCriteria: (id: string) => void;
   scheduleInterview: (interview: Omit<Interview, 'id'>) => void;
   approveKVKK: (applicantId: string) => void;
 }
@@ -234,6 +243,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // Herhangi bir kullanıcının bilgilerini güncelleme (Admin)
+  const updateUser = (id: string, updates: Partial<User>) => {
+    setUsers(prev => prev.map(u => (u.id === id ? { ...u, ...updates } : u)));
+    if (id === currentUser.id && updates.role && updates.role !== currentRole) {
+      setCurrentRoleState(updates.role);
+      setAuthCookies(updates.role);
+    }
+  };
+
+  // Kullanıcı silme (Admin)
+  const deleteUser = (id: string) => {
+    if (id === currentUser.id) return;
+    setUsers(prev => prev.filter(u => u.id !== id));
+  };
+
   // Yeni Aday Ekleme (Admin)
   const addApplicant = (newApp: Omit<Applicant, 'id' | 'createdAt' | 'evaluations'>) => {
     const created: Applicant = {
@@ -245,6 +269,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       completedExamsCount: 0,
     };
     setApplicants(prev => [created, ...prev]);
+  };
+
+  // Aday Bilgilerini Güncelleme
+  const updateApplicant = (id: string, updates: Partial<Applicant>) => {
+    setApplicants(prev => prev.map(app => (app.id === id ? { ...app, ...updates } : app)));
+  };
+
+  // Aday Silme
+  const deleteApplicant = (id: string) => {
+    setApplicants(prev => prev.filter(app => app.id !== id));
+    setExamAssignments(prev => prev.filter(ea => ea.applicantId !== id));
   };
 
   // Aday Kabul Edildi / Reddedildi Durumunu Güncelleme
@@ -315,14 +350,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setExams(prev => [...prev, newExam]);
   };
 
+  // Sınav Güncelleme (Admin)
+  const updateExam = (examId: string, updates: Partial<Exam>) => {
+    setExams(prev => prev.map(e => (e.id === examId ? { ...e, ...updates } : e)));
+    if (updates.title || updates.type) {
+      setExamAssignments(prev => prev.map(ea =>
+        ea.examId === examId
+          ? { ...ea, examTitle: updates.title ?? ea.examTitle, examType: updates.type ?? ea.examType }
+          : ea
+      ));
+    }
+  };
+
+  // Sınav Silme (Admin)
+  const deleteExam = (examId: string) => {
+    setExams(prev => prev.filter(e => e.id !== examId));
+    setExamAssignments(prev => prev.filter(ea => ea.examId !== examId));
+  };
+
   // Sınav - Aday Atama (Admin)
   const assignExamToApplicant = (examId: string, applicantId: string) => {
     const exam = exams.find(e => e.id === examId);
     const applicant = applicants.find(a => a.id === applicantId);
     if (!exam || !applicant) return;
+    if (examAssignments.some(ea => ea.examId === examId && ea.applicantId === applicantId)) return;
 
     const newAssignment: ExamAssignment = {
-      id: `asg-${Date.now()}`,
+      id: `asg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       examId: exam.id,
       examTitle: exam.title,
       examType: exam.type,
@@ -334,6 +388,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setExamAssignments(prev => [...prev, newAssignment]);
     setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, assignedExamsCount: (a.assignedExamsCount || 0) + 1 } : a));
+  };
+
+  // Sınav Atamasını Kaldırma (Admin)
+  const unassignExamFromApplicant = (examId: string, applicantId: string) => {
+    setExamAssignments(prev => prev.filter(ea => !(ea.examId === examId && ea.applicantId === applicantId)));
+    setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, assignedExamsCount: Math.max(0, (a.assignedExamsCount || 1) - 1) } : a));
   };
 
   // Adayın Sınavı Tamamlaması
@@ -353,6 +413,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       id: `crit-${Date.now()}`,
     };
     setCriteria(prev => [...prev, newCrit]);
+  };
+
+  // Değerlendirme Kriteri Güncelleme
+  const updateCriteria = (id: string, updates: Partial<EvaluationCriteria>) => {
+    setCriteria(prev => prev.map(c => (c.id === id ? { ...c, ...updates } : c)));
+  };
+
+  // Değerlendirme Kriteri Silme
+  const deleteCriteria = (id: string) => {
+    setCriteria(prev => prev.filter(c => c.id !== id));
   };
 
   // Online Görüşme / Mülakat Planlama
@@ -392,14 +462,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         switchAccount,
         updateCurrentUser,
+        updateUser,
+        deleteUser,
         addApplicant,
+        updateApplicant,
+        deleteApplicant,
         updateApplicantStatus,
         addPreInterviewNotes,
         addEvaluation,
         addExam,
+        updateExam,
+        deleteExam,
         assignExamToApplicant,
+        unassignExamFromApplicant,
         completeExam,
         addCriteria,
+        updateCriteria,
+        deleteCriteria,
         scheduleInterview,
         approveKVKK,
       }}

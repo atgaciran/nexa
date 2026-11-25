@@ -1,64 +1,103 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import CrudHeader from "@/components/crud/CrudHeader";
+import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
 import CrudList, { Column } from "@/components/crud/CrudList";
-import { RoleBadge } from "@/components/common/Badge";
+import { Button } from "@/components/ui/buttons/Button";
 import { useAuth } from "@/context/AuthContext";
+import { exportToCsv } from "@/utils/export";
 import { User } from "@/types";
 
+type UserRow = User & {
+  firstName: string;
+  lastName: string;
+  roleLabel: string;
+};
+
 export default function AdminUsersPage() {
+  const router = useRouter();
   const { users } = useAuth();
 
-  const columns: Column<User>[] = [
+  const rows: UserRow[] = users.map((u) => {
+    const parts = u.name.trim().split(" ");
+    const firstName = parts[0] || u.name;
+    const lastName = parts.slice(1).join(" ") || "-";
+    const roleLabel =
+      u.role === "ADMIN"
+        ? "Admin"
+        : u.role === "TEKNIK_SORUMLU"
+        ? "Teknik Sorumlu"
+        : "Aday";
+    return { ...u, firstName, lastName, roleLabel };
+  });
+
+  const columns: Column<UserRow>[] = [
     {
-      key: "name",
-      label: "Kullanıcı Adı & Soyadı",
-      render: (u) => (
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-gray-200 border border-gray-300 flex items-center justify-center font-bold text-xs text-gray-700">
-            {u.name.charAt(0)}
-          </div>
-          <div>
-            <div className="font-semibold text-gray-900">{u.name}</div>
-            <div className="text-xs text-gray-400">{u.email}</div>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: "role",
+      key: "roleLabel",
       label: "Rol",
       filterType: "select",
       filterOptions: [
-        { value: "ADMIN", label: "Admin" },
-        { value: "TEKNIK_SORUMLU", label: "Teknik Sorumlu" },
-        { value: "ADAY", label: "Kabul Edilen Aday" },
+        { value: "Admin", label: "Admin" },
+        { value: "Teknik Sorumlu", label: "Teknik Sorumlu" },
+        { value: "Aday", label: "Aday" },
       ],
-      render: (u) => <RoleBadge role={u.role} />,
     },
     {
-      key: "title",
-      label: "Ünvan / Durum",
+      key: "createdAt",
+      label: "Eklenme Tarihi",
+      className: "w-[125px]",
+    },
+    {
+      key: "firstName",
+      label: "İsim",
+    },
+    {
+      key: "lastName",
+      label: "Soyisim",
+    },
+    {
+      key: "email",
+      label: "Email",
     },
     {
       key: "phone",
       label: "Telefon",
     },
-    {
-      key: "createdAt",
-      label: "Kayıt Tarihi",
-    },
   ];
 
   return (
     <div className="space-y-4">
-      <CrudHeader title="Sistem Kullanıcıları" />
+      <CrudHeader title="Kullanıcı Yönetimi">
+        <CrudHeaderActions>
+          <Button
+            variant="export"
+            size="sm"
+            onClick={() => exportToCsv("Nexa_Kullanicilar_Listesi", users)}
+          >
+            Dışa Aktar
+          </Button>
+        </CrudHeaderActions>
+      </CrudHeader>
 
       <CrudList
-        data={users}
+        data={rows}
         columns={columns}
+        striped={false}
+        actionsWidth="w-[120px]"
         exportFilename="Nexa_Kullanicilar_Listesi"
+        renderActions={(row) => (
+          <div className="flex justify-center">
+            <Button
+              variant="details"
+              size="sm"
+              onClick={() => router.push(`/users/${row.id}`)}
+            >
+              Görüntüle
+            </Button>
+          </div>
+        )}
       />
     </div>
   );

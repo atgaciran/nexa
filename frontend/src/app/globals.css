@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  /* Nexa Marka Paleti */
   --color-nexa-navy: #05023a;
   --color-nexa-midnight: #081662;
   --color-nexa-blue-dark: #092669;
@@ -11,12 +12,33 @@
   --color-nexa-cyan: #03f3e9;
   --color-nexa-cyan-light: #05dbe7;
 
+  /* Merkezi Arayüz & Buton Renk Paleti (Nexa Uyumlu, Yüksek Kontrastlı) */
+  --color-ui-primary: #0d428c;
+  --color-ui-primary-hover: #092669;
+  --color-ui-export: #0d76b6;
+  --color-ui-export-hover: #0a5d91;
+  --color-ui-add: #047857;
+  --color-ui-add-hover: #065f46;
+  --color-ui-save: #047857;
+  --color-ui-save-hover: #065f46;
+  --color-ui-danger: #dc2626;
+  --color-ui-danger-hover: #b91c1c;
+  --color-ui-cancel: #e2e8f0;
+  --color-ui-cancel-hover: #cbd5e1;
+  --color-ui-outline-border: #0d76b6;
+
+  /* Yüzey & Tablo Renkleri */
+  --color-surface-card: #f6f6f6;
+  --color-surface-panel: #efefef;
+  --color-table-header: #d1d3d6;
+  --color-table-stripe: #efefef;
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 :root {
-  --background: #edf0f5;
+  --background: #ffffff;
   --foreground: #0f172a;
 }
 

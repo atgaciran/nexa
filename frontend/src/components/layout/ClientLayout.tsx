@@ -20,7 +20,7 @@ export default function ClientLayout({ children, role }: Props) {
         <Suspense fallback={<aside className={`h-full bg-gray-50 border-r border-gray-200 ${collapsed ? "w-20" : "w-64"}`} />}>
           <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} role={role} />
         </Suspense>
-        <main className="flex-1 overflow-y-auto bg-gray-100 p-6">
+        <main className="flex-1 overflow-y-auto bg-white p-6">
           <div className="max-w-7xl mx-auto">
             <Suspense fallback={<div className="p-8 text-center text-gray-500">Yükleniyor...</div>}>
               {children}

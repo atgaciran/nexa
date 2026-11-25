@@ -16,28 +16,30 @@ export default function CandidateDashboardPage() {
 
   return (
     <div className="w-full px-4">
-      <main className="flex-1 flex flex-col items-center pt-8">
-        <h1 className="text-4xl font-bold mb-2 text-center text-black">Aday Paneli</h1>
-        <p className="text-lg text-gray-700 mb-6 text-center">
-          Hoş geldiniz{currentApplicant ? `, ${currentApplicant.firstName} ${currentApplicant.lastName}` : ""}! Aşağıdaki modüllerden birini seçerek işleminizi gerçekleştirebilirsiniz.
+      <main className="flex-1 flex flex-col items-center pt-10">
+        <h1 className="text-3xl sm:text-4xl font-bold mb-3 text-center text-black">Aday Paneli</h1>
+        <p className="text-base text-gray-800 mb-10 text-center">
+          Hoş geldiniz! Aşağıdaki modüllerden birini seçerek işleminizi gerçekleştirebilirsiniz.
         </p>
 
-        <div className="flex flex-wrap justify-center gap-4 w-full max-w-5xl">
+        <div className="flex flex-wrap justify-center gap-6 w-full max-w-4xl">
           <HomepageCard
             icon="exam"
             count={myExams.length}
             label="Sınavlarım"
-            description="Size atanan sınavları görüntüleyebilir ve çözebilirsiniz."
+            description="Çözülmesi gereken sınavlar"
             statLabel="Toplam Sınav"
             href="/my-exams"
+            actionLabel="İncele"
           />
           <HomepageCard
             icon="meeting"
             count={myInterviews.length}
             label="Toplantılarım"
-            description="Katılmanız gereken toplantıları ve detaylarını buradan takip edebilirsiniz."
+            description="Toplantıya katılma"
             statLabel="Toplam Toplantı"
             href="/my-meetings"
+            actionLabel="İncele"
           />
         </div>
       </main>

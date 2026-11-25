@@ -1,90 +1,115 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { useRouter } from "next/navigation";
 import CrudHeader from "@/components/crud/CrudHeader";
 import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
-import CrudList from "@/components/crud/CrudList";
+import CrudList, { Column } from "@/components/crud/CrudList";
 import { Button } from "@/components/ui/buttons/Button";
 import { useAuth } from "@/context/AuthContext";
 import { exportToCsv } from "@/utils/export";
+import { ExamAssignment } from "@/types";
+
+type CandidateExamRow = ExamAssignment & {
+  typeLabel: string;
+  questionCount: number;
+  entryDateLabel: string;
+  scoreLabel: string;
+};
 
 export default function CandidateExamsPage() {
   const router = useRouter();
-  const { examAssignments, currentApplicant } = useAuth();
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const { examAssignments, exams, currentApplicant } = useAuth();
 
   const myAssignments = examAssignments.filter(
     (ea) => !currentApplicant || ea.applicantId === currentApplicant.id
   );
 
-  const handleExport = () => {
-    exportToCsv("Sinavlarim_Listesi", myAssignments);
-  };
+  const rows: CandidateExamRow[] = myAssignments.map((a) => {
+    const exam = exams.find((e) => e.id === a.examId);
+    const typeLabel =
+      a.examType === "INGILIZCE"
+        ? "İngilizce"
+        : a.examType === "TEKNIK"
+        ? "Teknik"
+        : "Karakter";
+    return {
+      ...a,
+      typeLabel,
+      questionCount: exam?.questions?.length ?? exam?.questionCount ?? 10,
+      entryDateLabel: a.completedAt || "-",
+      scoreLabel: a.score !== undefined ? String(a.score) : "-",
+    };
+  });
 
-  const columns = [
-    { key: "id", label: "ID" },
-    { key: "examTitle", label: "Sınav Başlığı" },
-    { key: "examType", label: "Sınav Türü" },
-    { key: "status", label: "Durum" },
-    { key: "score", label: "Puan" },
-    { key: "assignedAt", label: "Atanma Tarihi" },
-  ];
-
-  const filterConfig = [
-    { name: "examTitle", placeholder: "Sınav Ara..." },
+  const columns: Column<CandidateExamRow>[] = [
+    { key: "assignedAt", label: "Oluşturulma Tarihi", className: "w-[150px]" },
+    { key: "entryDateLabel", label: "Sınava Giriş Tarihi", className: "w-[150px]" },
     {
-      name: "status",
-      placeholder: "Tümü",
-      options: [
-        { label: "Cevap Bekliyor", value: "BEKLIYOR" },
-        { label: "Tamamlandı", value: "TAMAMLANDI" },
-        { label: "Devam Ediyor", value: "DEVAM_EDIYOR" },
+      key: "typeLabel",
+      label: "Tür",
+      filterType: "select",
+      filterOptions: [
+        { label: "İngilizce", value: "İngilizce" },
+        { label: "Teknik", value: "Teknik" },
+        { label: "Karakter", value: "Karakter" },
       ],
+    },
+    {
+      key: "questionCount",
+      label: "Soru Sayısı",
+      className: "text-center",
+      render: (item) => <div className="text-center font-semibold">{item.questionCount}</div>,
+    },
+    {
+      key: "scoreLabel",
+      label: "Alınan Puan",
+      className: "text-center",
+      render: (item) => <div className="text-center font-semibold">{item.scoreLabel}</div>,
     },
   ];
 
-  const handleSolve = (row: any) => {
-    if (row.status !== "TAMAMLANDI") {
-      router.push(`/my-exams/${row.id}/solve`);
-    }
-  };
-
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col bg-gray-100">
-      <div className="flex-grow px-4 pt-6 flex justify-center">
-        <div className="w-full">
-          <CrudHeader title="Sınavlarım">
-            <CrudHeaderActions>
-              <Button variant="export" size="sm" onClick={handleExport}>
-                Dışa Aktar
-              </Button>
-            </CrudHeaderActions>
-          </CrudHeader>
+    <div className="space-y-4">
+      <CrudHeader title="Sınav Yönetimi">
+        <CrudHeaderActions>
+          <Button
+            variant="export"
+            size="sm"
+            onClick={() => exportToCsv("Sinavlarim_Listesi", rows)}
+          >
+            Dışa Aktar
+          </Button>
+        </CrudHeaderActions>
+      </CrudHeader>
 
-          <CrudList
-            columns={columns}
-            data={myAssignments.map((a) => ({
-              ...a,
-              score: a.score !== undefined ? `${a.score} / 100` : "-",
-            }))}
-            filters={filters}
-            setFilters={setFilters}
-            filterConfig={filterConfig}
-            renderActions={(row) => (
-              <Button
-                variant={row.status === "TAMAMLANDI" ? "ghost" : "secondary"}
-                size="sm"
-                disabled={row.status === "TAMAMLANDI"}
-                onClick={() => handleSolve(row)}
-                fullWidth
-              >
-                {row.status === "TAMAMLANDI" ? "Çözüldü" : "Çöz"}
-              </Button>
-            )}
-          />
-        </div>
-      </div>
+      <CrudList
+        columns={columns}
+        data={rows}
+        hideExportBar
+        striped
+        actionsWidth="w-[125px]"
+        renderActions={(row) => (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              disabled={row.status === "TAMAMLANDI"}
+              onClick={() => {
+                if (row.status !== "TAMAMLANDI") {
+                  router.push(`/my-exams/${row.id}/solve`);
+                }
+              }}
+              className={`px-4 py-1 rounded border text-[11px] font-medium transition-colors ${
+                row.status === "TAMAMLANDI"
+                  ? "border-gray-300 bg-gray-100 text-gray-500 cursor-default"
+                  : "border-[#8FA5BE] bg-white text-[#254e7a] hover:bg-blue-50 cursor-pointer"
+              }`}
+            >
+              {row.status === "TAMAMLANDI" ? "Çözüldü" : "Çöz"}
+            </button>
+          </div>
+        )}
+      />
     </div>
   );
 }

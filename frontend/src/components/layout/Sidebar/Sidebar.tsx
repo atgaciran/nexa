@@ -14,14 +14,8 @@ type SidebarProps = {
 
 export default function Sidebar({ collapsed, role }: SidebarProps) {
   const pathname = usePathname();
-  const { currentRole: contextRole, applicants, examAssignments, interviews } = useAuth();
+  const { currentRole: contextRole } = useAuth();
   const activeRole = role || contextRole;
-
-  const pendingApplicantsCount = applicants.filter(
-    (a) => a.status === "YENI_BASVURU" || a.status === "ON_GORUSME"
-  ).length;
-  const pendingExamsCount = examAssignments.filter((a) => a.status === "BEKLIYOR").length;
-  const upcomingInterviewsCount = interviews.filter((i) => i.status === "PLANLANDI").length;
 
   // 👑 ADMIN Menüleri
   const adminLinks = [
@@ -37,7 +31,6 @@ export default function Sidebar({ collapsed, role }: SidebarProps) {
     {
       title: "Adaylar",
       href: "/candidate",
-      badge: pendingApplicantsCount > 0 ? String(pendingApplicantsCount) : undefined,
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -75,7 +68,6 @@ export default function Sidebar({ collapsed, role }: SidebarProps) {
     {
       title: "Online Mülakatlar",
       href: "/meetings",
-      badge: upcomingInterviewsCount > 0 ? String(upcomingInterviewsCount) : undefined,
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -125,7 +117,6 @@ export default function Sidebar({ collapsed, role }: SidebarProps) {
     {
       title: "Mülakatlarım",
       href: "/tech-meetings",
-      badge: upcomingInterviewsCount > 0 ? String(upcomingInterviewsCount) : undefined,
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -148,7 +139,6 @@ export default function Sidebar({ collapsed, role }: SidebarProps) {
     {
       title: "Sınavlarım",
       href: "/my-exams",
-      badge: pendingExamsCount > 0 ? `${pendingExamsCount} Yeni` : undefined,
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
@@ -209,15 +199,6 @@ export default function Sidebar({ collapsed, role }: SidebarProps) {
                 {!collapsed && (
                   <span className="flex-1 whitespace-nowrap overflow-hidden text-ellipsis">
                     {item.title}
-                  </span>
-                )}
-                {!collapsed && item.badge && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                      isActive ? "bg-white text-[#0d428c]" : "bg-gray-200 text-gray-700"
-                    }`}
-                  >
-                    {item.badge}
                   </span>
                 )}
               </Link>

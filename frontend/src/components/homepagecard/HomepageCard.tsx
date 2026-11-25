@@ -8,47 +8,28 @@ interface HomepageCardProps {
   description: string;
   statLabel: string;
   href: string;
+  actionLabel?: string;
 }
 
 const iconMap: Record<string, React.ReactNode> = {
   users: (
-    <svg width="36" height="36" fill="none" viewBox="0 0 24 24" stroke="currentColor" className="text-black">
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m9-5.13a4 4 0 11-8 0 4 4 0 018 0zm6 8v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a6 6 0 0112 0z"
-      />
+    <svg width="40" height="40" fill="currentColor" viewBox="0 0 24 24" className="text-black">
+      <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
     </svg>
   ),
   exam: (
-    <svg width="36" height="36" fill="none" viewBox="0 0 24 24" stroke="currentColor" className="text-black">
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M9 17v-2a2 2 0 012-2h2a2 2 0 012 2v2m-6 4h6a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v12a2 2 0 002 2z"
-      />
+    <svg width="38" height="38" fill="currentColor" viewBox="0 0 24 24" className="text-black">
+      <path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-3 15l-3.5-3.5 1.41-1.41L11 14.17l4.59-4.59L17 11l-6 6zm2-8V3.5L18.5 9H13z" />
     </svg>
   ),
   meeting: (
-    <svg width="36" height="36" fill="none" viewBox="0 0 24 24" stroke="currentColor" className="text-black">
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M4 6h16M4 10h16M4 14h16M4 18h16"
-      />
+    <svg width="40" height="40" fill="currentColor" viewBox="0 0 24 24" className="text-black">
+      <path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z" />
     </svg>
   ),
   candidates: (
-    <svg width="36" height="36" fill="none" viewBox="0 0 24 24" stroke="currentColor" className="text-black">
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-      />
+    <svg width="40" height="40" fill="currentColor" viewBox="0 0 24 24" className="text-black">
+      <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
     </svg>
   ),
 };
@@ -60,32 +41,31 @@ const HomepageCard: React.FC<HomepageCardProps> = ({
   description,
   statLabel,
   href,
+  actionLabel = "Yönet",
 }) => {
   return (
     <Link
       href={href}
-      className="w-full max-w-sm bg-white rounded-xl shadow hover:shadow-lg transition-shadow p-5 sm:p-6 flex flex-col gap-4 cursor-pointer group border border-gray-100 hover:border-gray-300"
+      className="w-full max-w-[300px] bg-[#F7F7F8] hover:bg-[#F1F2F4] rounded-xl transition-all p-6 flex flex-col gap-5 cursor-pointer group border border-gray-200/80"
     >
-      <div className="flex items-center gap-3">
-        <div className="bg-gray-100 rounded-full p-2 flex items-center justify-center">
+      <div className="flex items-center gap-4">
+        <div className="flex items-center justify-center shrink-0">
           {iconMap[icon]}
         </div>
         <div>
-          <div className="text-2xl font-bold text-black">{count}</div>
-          <div className="text-gray-500 text-sm">{statLabel}</div>
+          <div className="text-3xl font-extrabold text-black leading-none">{count}</div>
+          <div className="text-gray-500 text-xs mt-1">{statLabel}</div>
         </div>
       </div>
 
-      <div className="mt-2">
-        <div className="text-lg font-semibold text-black mb-1">{label}</div>
-        <div className="text-gray-600 text-sm">{description}</div>
+      <div className="mt-1">
+        <div className="text-lg font-medium text-black mb-1">{label}</div>
+        <div className="text-gray-500 text-xs leading-relaxed">{description}</div>
       </div>
 
-      <div className="flex justify-end mt-auto">
-        <span className="text-black group-hover:translate-x-1 transition-transform">
-          <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-          </svg>
+      <div className="flex justify-end mt-auto pt-2">
+        <span className="px-5 py-1.5 rounded bg-[#D9D9D9] group-hover:bg-[#254e7a] group-hover:text-white text-black text-xs font-medium transition-colors">
+          {actionLabel}
         </span>
       </div>
     </Link>
@@ -93,4 +73,3 @@ const HomepageCard: React.FC<HomepageCardProps> = ({
 };
 
 export default HomepageCard;
-

@@ -41,34 +41,30 @@ export default function SupervisorExamsPage() {
   ];
 
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col bg-gray-100">
-      <div className="flex-grow px-4 pt-6 flex justify-center">
-        <div className="w-full">
-          <CrudHeader title="Teknik Sınavlar & Soru İnceleme">
-            <CrudHeaderActions>
-              <Button variant="export" size="sm" onClick={handleExport}>
-                Dışa Aktar
-              </Button>
-            </CrudHeaderActions>
-          </CrudHeader>
+    <div className="space-y-4">
+      <CrudHeader title="Teknik Sınavlar & Soru İnceleme">
+        <CrudHeaderActions>
+          <Button variant="export" size="sm" onClick={handleExport}>
+            Dışa Aktar
+          </Button>
+        </CrudHeaderActions>
+      </CrudHeader>
 
-          <CrudList
-            columns={columns}
-            data={examAssignments.map((a) => ({
-              ...a,
-              score: a.score !== undefined ? `${a.score} / 100` : "-",
-            }))}
-            filters={filters}
-            setFilters={setFilters}
-            filterConfig={filterConfig}
-            renderActions={(row) => (
-              <span className="text-xs font-semibold text-gray-700">
-                {row.status}
-              </span>
-            )}
-          />
-        </div>
-      </div>
+      <CrudList
+        columns={columns}
+        data={examAssignments.map((a) => ({
+          ...a,
+          score: a.score !== undefined ? `${a.score} / 100` : "-",
+        }))}
+        filters={filters}
+        setFilters={setFilters}
+        filterConfig={filterConfig}
+        renderActions={(row) => (
+          <span className="text-xs font-semibold text-gray-700">
+            {row.status}
+          </span>
+        )}
+      />
     </div>
   );
 }

@@ -71,45 +71,41 @@ export default function AdminMeetingsPage() {
   ];
 
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col bg-gray-100">
-      <div className="flex-grow px-4 pt-6 flex justify-center">
-        <div className="w-full">
-          <CrudHeader title="Toplantı Yönetimi">
-            <CrudHeaderActions>
-              <div className="flex items-center gap-2">
-                <Button variant="export" size="sm" onClick={handleExport}>
-                  Dışa Aktar
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsScheduleOpen(true)}
-                >
-                  + Ekle
-                </Button>
-              </div>
-            </CrudHeaderActions>
-          </CrudHeader>
+    <div className="space-y-4">
+      <CrudHeader title="Toplantı Yönetimi">
+        <CrudHeaderActions>
+          <div className="flex items-center gap-2.5">
+            <Button variant="export" size="sm" onClick={handleExport}>
+              Dışa Aktar
+            </Button>
+            <Button
+              variant="add"
+              size="sm"
+              onClick={() => setIsScheduleOpen(true)}
+            >
+              Ekle
+            </Button>
+          </div>
+        </CrudHeaderActions>
+      </CrudHeader>
 
-          <CrudList
-            columns={columns}
-            data={interviews}
-            filters={filters}
-            setFilters={setFilters}
-            filterConfig={filterConfig}
-            renderActions={(row) => (
-              <a
-                href={row.meetingLink}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-block text-center w-full py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold"
-              >
-                Görüşmeye Katıl ↗
-              </a>
-            )}
-          />
-        </div>
-      </div>
+      <CrudList
+        columns={columns}
+        data={interviews}
+        filters={filters}
+        setFilters={setFilters}
+        filterConfig={filterConfig}
+        renderActions={(row) => (
+          <a
+            href={row.meetingLink}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block text-center w-full py-1 px-2.5 bg-white hover:bg-blue-50 text-ui-primary border border-ui-outline-border rounded text-[11px] font-medium transition-colors"
+          >
+            Görüşmeye Katıl ↗
+          </a>
+        )}
+      />
 
       {/* Planlama Modalı */}
       {isScheduleOpen && (

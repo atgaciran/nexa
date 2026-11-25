@@ -1,16 +1,22 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import CrudHeader from "@/components/crud/CrudHeader";
 import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
-import CrudList from "@/components/crud/CrudList";
+import CrudList, { Column } from "@/components/crud/CrudList";
 import { Button } from "@/components/ui/buttons/Button";
 import { useAuth } from "@/context/AuthContext";
 import { exportToCsv } from "@/utils/export";
+import { EvaluationCriteria } from "@/types";
+
+type CriteriaRow = EvaluationCriteria & {
+  categoryLabel: string;
+};
 
 export default function AdminEvaluationPage() {
+  const router = useRouter();
   const { criteria, addCriteria } = useAuth();
-  const [filters, setFilters] = useState<Record<string, string>>({});
   const [isOpen, setIsOpen] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -18,9 +24,11 @@ export default function AdminEvaluationPage() {
   const [maxScore, setMaxScore] = useState(25);
   const [description, setDescription] = useState("");
 
-  const handleExport = () => {
-    exportToCsv("Degerlendirme_Kriterleri", criteria);
-  };
+  const rows: CriteriaRow[] = criteria.map((c) => ({
+    ...c,
+    categoryLabel:
+      c.category === "TEKNIK" ? "Teknik" : c.category === "GENEL" ? "Mülakat" : "İletişim",
+  }));
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,75 +43,76 @@ export default function AdminEvaluationPage() {
     setIsOpen(false);
     setTitle("");
     setDescription("");
-    alert("Değerlendirme kriteri başarıyla eklendi!");
   };
 
-  const columns = [
-    { key: "id", label: "ID" },
-    { key: "title", label: "Kriter Başlığı" },
-    { key: "category", label: "Kategori" },
-    { key: "maxScore", label: "Max Puan" },
+  const columns: Column<CriteriaRow>[] = [
+    { key: "title", label: "Değerlendirme Başlığı" },
+    {
+      key: "categoryLabel",
+      label: "Tür",
+      filterType: "select",
+      filterOptions: [
+        { label: "Teknik", value: "Teknik" },
+        { label: "Mülakat", value: "Mülakat" },
+        { label: "İletişim", value: "İletişim" },
+      ],
+    },
+    {
+      key: "maxScore",
+      label: "Max Puan",
+      className: "text-center",
+      render: (item) => <div className="text-center font-semibold">{item.maxScore}</div>,
+    },
     { key: "description", label: "Açıklama" },
   ];
 
-  const filterConfig = [
-    { name: "title", placeholder: "Başlık Ara..." },
-    {
-      name: "category",
-      placeholder: "Tümü",
-      options: [
-        { label: "Teknik", value: "TEKNIK" },
-        { label: "Genel", value: "GENEL" },
-        { label: "İletişim", value: "ILETISIM" },
-      ],
-    },
-  ];
-
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col bg-gray-100">
-      <div className="flex-grow px-4 pt-6 flex justify-center">
-        <div className="w-full">
-          <CrudHeader title="Değerlendirme Kriterleri & Puan Skalası">
-            <CrudHeaderActions>
-              <div className="flex items-center gap-2">
-                <Button variant="export" size="sm" onClick={handleExport}>
-                  Dışa Aktar
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsOpen(true)}
-                >
-                  + Ekle
-                </Button>
-              </div>
-            </CrudHeaderActions>
-          </CrudHeader>
+    <div className="space-y-4">
+      <CrudHeader title="Değerlendirmeler Yönetimi">
+        <CrudHeaderActions>
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="export"
+              size="sm"
+              onClick={() => exportToCsv("Degerlendirme_Kriterleri", criteria)}
+            >
+              Dışa Aktar
+            </Button>
+            <Button variant="add" size="sm" onClick={() => setIsOpen(true)}>
+              Ekle
+            </Button>
+          </div>
+        </CrudHeaderActions>
+      </CrudHeader>
 
-          <CrudList
-            columns={columns}
-            data={criteria}
-            filters={filters}
-            setFilters={setFilters}
-            filterConfig={filterConfig}
-            renderActions={(row) => (
-              <span className="text-xs font-bold text-[#0d428c] bg-blue-50 px-2 py-1 rounded border border-blue-200">
-                Max {row.maxScore} Puan
-              </span>
-            )}
-          />
-        </div>
-      </div>
+      <CrudList
+        columns={columns}
+        data={rows}
+        striped
+        actionsWidth="w-[125px]"
+        renderActions={(row) => (
+          <div className="flex justify-center">
+            <Button
+              variant="details"
+              size="sm"
+              onClick={() => router.push(`/evaluation/${row.id}`)}
+            >
+              Görüntüle
+            </Button>
+          </div>
+        )}
+      />
 
       {/* Kriter Ekleme Modalı */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg max-w-md w-full p-6 shadow-xl border border-gray-200">
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-gray-200">
             <div className="flex items-center justify-between pb-3 border-b border-gray-200">
-              <h3 className="text-lg font-bold text-black">Yeni Değerlendirme Kriteri Ekle</h3>
+              <h3 className="text-base font-bold text-black">Yeni Değerlendirme Ekle</h3>
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
-                className="text-gray-400 hover:text-black text-xl font-bold cursor-pointer"
+                className="text-gray-400 hover:text-black text-lg font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -111,33 +120,33 @@ export default function AdminEvaluationPage() {
 
             <form onSubmit={handleCreate} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Kriter Başlığı *</label>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Başlık *</label>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Örn: SQL ve Veritabanı Mimarisi"
-                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c]"
+                  className="w-full px-3 py-2 text-xs border border-gray-300 rounded outline-none focus:border-ui-primary"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Kategori *</label>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Tür *</label>
                   <select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as any)}
-                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c] bg-white"
+                    onChange={(e) => setCategory(e.target.value as "TEKNIK" | "GENEL" | "ILETISIM")}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded outline-none bg-white"
                   >
                     <option value="TEKNIK">Teknik</option>
-                    <option value="GENEL">Genel</option>
+                    <option value="GENEL">Mülakat</option>
                     <option value="ILETISIM">İletişim</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Maksimum Puan (0-100) *</label>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Max Puan *</label>
                   <input
                     type="number"
                     min={5}
@@ -145,7 +154,7 @@ export default function AdminEvaluationPage() {
                     required
                     value={maxScore}
                     onChange={(e) => setMaxScore(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c]"
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded outline-none focus:border-ui-primary"
                   />
                 </div>
               </div>
@@ -157,22 +166,17 @@ export default function AdminEvaluationPage() {
                   required
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Adayın bu başlık altında değerlendirileceği yetkinlikler..."
-                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c]"
+                  placeholder="Değerlendirme açıklaması..."
+                  className="w-full px-3 py-2 text-xs border border-gray-300 rounded outline-none focus:border-ui-primary"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-gray-200">
-                <Button
-                  type="button"
-                  variant="cancel"
-                  size="sm"
-                  onClick={() => setIsOpen(false)}
-                >
+                <Button type="button" variant="danger" size="sm" onClick={() => setIsOpen(false)}>
                   İptal
                 </Button>
                 <Button type="submit" variant="save" size="sm">
-                  Kriteri Kaydet
+                  Kaydet
                 </Button>
               </div>
             </form>

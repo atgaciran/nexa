@@ -9,35 +9,38 @@ export default function SupervisorDashboardPage() {
 
   return (
     <div className="w-full px-2">
-      <main className="flex-1 flex flex-col items-center pt-8">
-        <h1 className="text-4xl font-bold mb-2 text-center text-black">Supervisor Paneli</h1>
-        <p className="text-lg text-gray-700 mb-6 text-center">
+      <main className="flex-1 flex flex-col items-center pt-10">
+        <h1 className="text-3xl sm:text-4xl font-bold mb-3 text-center text-black">Teknik Sorumlu Paneli</h1>
+        <p className="text-base text-gray-800 mb-10 text-center">
           Hoş geldiniz! Aşağıdaki modüllerden birini seçerek işleminizi gerçekleştirebilirsiniz.
         </p>
-        <div className="flex flex-col md:flex-row gap-4 w-full max-w-6xl justify-center items-stretch">
+        <div className="flex flex-wrap gap-6 w-full max-w-5xl justify-center items-stretch">
           <HomepageCard
-            icon="users"
+            icon="candidates"
             count={applicants.length}
-            label="Adaylar"
-            description="Sorumlu olduğunuz adayları görüntüleyin ve yönetin."
+            label="Aday Yönetimi"
+            description="Aday görüntüleme, yorum ekleme"
             statLabel="Toplam Aday"
             href="/tech-candidate"
-          />
-          <HomepageCard
-            icon="meeting"
-            count={interviews.length}
-            label="Toplantılar"
-            description="Katılmanız gereken toplantıları ve detaylarını buradan takip edin."
-            statLabel="Toplam Toplantı"
-            href="/tech-meetings"
+            actionLabel="Yönet"
           />
           <HomepageCard
             icon="exam"
             count={criteria.length}
             label="Değerlendirmeler"
-            description="Aday değerlendirme ve puanlama işlemlerinizi buradan yapabilirsiniz."
-            statLabel="Toplam Kriter"
+            description="Adayın katıldığı değerlendirmeleri görüntüleme"
+            statLabel="Toplam Değerlendirme"
             href="/tech-evaluation"
+            actionLabel="Yönet"
+          />
+          <HomepageCard
+            icon="meeting"
+            count={interviews.length}
+            label="Toplantı Yönetimi"
+            description="Toplantıya katılma"
+            statLabel="Toplam Toplantı"
+            href="/tech-meetings"
+            actionLabel="Yönet"
           />
         </div>
       </main>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import CrudHeader from "@/components/crud/CrudHeader";
 import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
 import CrudList from "@/components/crud/CrudList";
@@ -9,6 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { exportToCsv } from "@/utils/export";
 
 export default function SupervisorEvaluationPage() {
+  const router = useRouter();
   const { criteria, addCriteria } = useAuth();
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [isOpen, setIsOpen] = useState(false);
@@ -60,40 +62,42 @@ export default function SupervisorEvaluationPage() {
   ];
 
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col bg-gray-100">
-      <div className="flex-grow px-4 pt-6 flex justify-center">
-        <div className="w-full">
-          <CrudHeader title="Teknik Değerlendirme Kriterleri">
-            <CrudHeaderActions>
-              <div className="flex items-center gap-2">
-                <Button variant="export" size="sm" onClick={handleExport}>
-                  Dışa Aktar
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsOpen(true)}
-                >
-                  + Ekle
-                </Button>
-              </div>
-            </CrudHeaderActions>
-          </CrudHeader>
+    <div className="space-y-4">
+      <CrudHeader title="Teknik Değerlendirme Kriterleri">
+        <CrudHeaderActions>
+          <div className="flex items-center gap-2.5">
+            <Button variant="export" size="sm" onClick={handleExport}>
+              Dışa Aktar
+            </Button>
+            <Button
+              variant="add"
+              size="sm"
+              onClick={() => setIsOpen(true)}
+            >
+              Ekle
+            </Button>
+          </div>
+        </CrudHeaderActions>
+      </CrudHeader>
 
-          <CrudList
-            columns={columns}
-            data={criteria}
-            filters={filters}
-            setFilters={setFilters}
-            filterConfig={filterConfig}
-            renderActions={(row) => (
-              <span className="text-xs font-bold text-[#0d428c] bg-blue-50 px-2 py-1 rounded border border-blue-200">
-                Max {row.maxScore} Puan
-              </span>
-            )}
-          />
-        </div>
-      </div>
+      <CrudList
+        columns={columns}
+        data={criteria}
+        filters={filters}
+        setFilters={setFilters}
+        filterConfig={filterConfig}
+        renderActions={(row) => (
+          <div className="flex justify-center">
+            <Button
+              variant="details"
+              size="sm"
+              onClick={() => router.push(`/tech-evaluation/${row.id}`)}
+            >
+              Görüntüle
+            </Button>
+          </div>
+        )}
+      />
 
       {isOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">

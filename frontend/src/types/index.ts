@@ -80,6 +80,7 @@ export interface Exam {
   durationMinutes: number;
   questionCount: number;
   passingScore: number;
+  questions?: ExamQuestion[];
   createdAt: string;
 }
 
