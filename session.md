@@ -8,6 +8,18 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ### Verification and handoff - 8 December 2026
 
+#### Follow-up: database password corrected, integration checks passed
+
+- The user corrected the local password in ignored `backend/.env`. PostgreSQL authentication now succeeds against `nexa_db`; the authentication blocker described below is resolved.
+- Added `backend/requirements-dev.txt` with HTTPX and `backend/tests/test_database_flows.py`. Install test dependencies with `python -m pip install -r requirements-dev.txt`. From `backend`, set `$env:NEXA_TEST_DB='1'` and run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+- All 10 tests passed (5 core checks and 5 real-PostgreSQL integration scenarios). HTTP requests run in-process through the actual FastAPI application using ASGITransport; they are not browser tests. Each database scenario rolls back its fixtures, and OCR files use a temporary directory that is cleaned up. No permanent test accounts were seeded.
+- Verified registration/duplicate-email rejection, login, profile/password changes, old-password rejection, user listing/filtering/details/update/deactivation/deletion, unauthenticated and forbidden requests, missing-user handling, and self-deletion protection.
+- Verified criteria create/list/details/update/delete, evaluator submission, invalid-score rejection, 80/90 scores producing an overall score of 85, and historical evaluations retaining their title after criterion deletion.
+- PostgreSQL successfully prepared all 19 owned queries. Acceptance trigger created one candidate account and did not duplicate it when the accepted status was assigned again.
+- Verified real PDF rendering and fallback text extraction, parsed JSONB persistence, latest OCR retrieval across two uploads, unsupported file rejection, and missing-result 404. The OCR runtime call is explicitly directed to the real local fallback extractor in these tests; SGLang/Transformers model OCR accuracy is still untested. Location extraction is not currently implemented by CVParser, so the existing address is retained.
+- Actual application lifespan startup/shutdown, database-connected `/health`, OpenAPI generation, and `pip check` passed. There is a non-failing Starlette deprecation warning for the existing 422 constant.
+- Remaining: Tolga's 25 named SQL queries and frontend end-to-end testing. Applicant records in these backend tests are rollback-only fixtures, not implementations of Tolga's SQL. Initial persistent demo accounts and real-model OCR validation remain separate setup/verification tasks.
+
 - Core implementation was pushed to `main` in commit `85eb292`.
 - Python 3.10.11 and `backend/.venv` are available and working. The earlier missing-Python report was caused by sandbox access; no environment recreation is needed. Dependency checks and compilation of changed backend modules passed.
 - JSONB connection codec is configured; OCR dictionaries and exam question lists are passed as native Python values. Admin-only `GET /api/v1/users/{user_id}` is implemented with 404 handling.
