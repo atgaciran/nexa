@@ -6,6 +6,18 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ## CURRENT SQL TASK OWNERSHIP (supersedes older general checklist)
 
+### Verification and handoff - 8 December 2026
+
+- Core implementation was pushed to `main` in commit `85eb292`.
+- Python 3.10.11 and `backend/.venv` are available and working. The earlier missing-Python report was caused by sandbox access; no environment recreation is needed. Dependency checks and compilation of changed backend modules passed.
+- JSONB connection codec is configured; OCR dictionaries and exam question lists are passed as native Python values. Admin-only `GET /api/v1/users/{user_id}` is implemented with 404 handling.
+- Added `backend/tests/test_core_contracts.py`. From `backend`, run `.\\.venv\\Scripts\\python.exe -m unittest discover -s tests -v`. All 5 tests passed: query loading (19 named queries), JSONB conversion, password/JWT behavior, role/404 behavior, and rejection of excessive evaluation scores. These checks do not execute SQL against PostgreSQL or exercise HTTP requests.
+- Live PostgreSQL connection was attempted with the backend settings. The server responded, but rejected authentication for `postgres`. Yakup must set `POSTGRES_PASSWORD` in the ignored `backend/.env` file to the actual local PostgreSQL password, then restart the backend. Do not commit credentials.
+- Real SQL execution, initial accounts, auth/profile/user management, criteria/evaluation scoring, and OCR upload/result tests remain pending until database authentication works. OCR extraction using a real model also needs its configured runtime; fallback PDF text extraction alone does not verify model OCR.
+- After database authentication is fixed, Yakup can test auth/criteria independently. Candidate-dependent evaluation/OCR tests need an existing applicant fixture or Tolga's applicant creation query. Keep manually authored SQL under its assigned owner's control.
+- Tolga's remaining SQL totals 25 queries: applicants (9), tests (13), interviews (3), listed below. Use current service parameter order and response schemas, not the old SERIAL/English-enum examples in `database/SQL_QUERIES_GUIDE.md`.
+- Frontend already contains remote API support. Tolga should verify the actual activation settings and complete remaining flows, including error handling and data refresh, rather than assume all integration is still absent. Final end-to-end tests for all three roles follow once his queries are ready and database authentication works.
+
 ### Yakup Karatas - completed SQL work
 
 - `database/schema/01_init_schema.sql`: UUID schema, enums, tables, trigger, and indexes.
