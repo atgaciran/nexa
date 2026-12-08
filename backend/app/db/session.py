@@ -7,6 +7,16 @@ from app.core.config import settings
 logger = logging.getLogger("nexa.db")
 
 
+async def init_connection(connection: asyncpg.Connection) -> None:
+    """Configure JSONB so asyncpg accepts native Python lists and dictionaries."""
+    await connection.set_type_codec(
+        "jsonb",
+        encoder=json.dumps,
+        decoder=json.loads,
+        schema="pg_catalog",
+    )
+
+
 class DatabasePool:
     def __init__(self):
         self.pool: Optional[asyncpg.Pool] = None
@@ -26,6 +36,7 @@ class DatabasePool:
                 port=settings.POSTGRES_PORT,
                 min_size=2,
                 max_size=20,
+                init=init_connection,
             )
             logger.info("PostgreSQL connection pool established successfully.")
         except Exception as e:

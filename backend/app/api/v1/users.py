@@ -15,6 +15,11 @@ async def list_users(role: Optional[str] = None, _: Dict[str, Any] = Depends(get
     return await AuthService.list_users(role)
 
 
+@router.get("/{user_id}", response_model=UserResponse)
+async def get_user(user_id: UUID, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
+    return await AuthService.get_user(str(user_id))
+
+
 @router.patch("/{user_id}", response_model=UserResponse)
 async def update_user(user_id: UUID, user: UserAdminUpdate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
     return await AuthService.update_user(str(user_id), user)

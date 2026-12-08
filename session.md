@@ -4,6 +4,32 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ---
 
+## CURRENT SQL TASK OWNERSHIP (supersedes older general checklist)
+
+### Yakup Karatas - completed SQL work
+
+- `database/schema/01_init_schema.sql`: UUID schema, enums, tables, trigger, and indexes.
+- `database/queries/auth.sql`: 8 authentication and user-management queries.
+- `database/queries/ocr.sql`: 4 OCR ingestion and result-retrieval queries.
+- `database/queries/evaluations.sql`: 7 criteria, evaluation, and overall-score queries.
+
+### Tolga Seymen - remaining SQL and integration work
+
+1. `database/queries/applicants.sql`
+   - `list_applicants`, `get_applicant_by_id`, `get_applicant_by_email`, `insert_applicant`, `update_applicant`, `delete_applicant`, `update_applicant_status`, `update_pre_interview_notes`, `approve_applicant_kvkk`.
+2. `database/queries/tests.sql`
+   - `list_exams`, `insert_exam`, `insert_question`, `get_exam_by_id`, `update_exam`, `replace_exam_questions`, `delete_exam`, `assign_exam_to_applicant`, `list_exam_assignments`, `unassign_exam_from_applicant`, `list_applicant_assignments`, `get_exam_with_questions`, `submit_exam_score`.
+3. `database/queries/interviews.sql`
+   - `list_interviews`, `insert_interview`, `update_interview_status`.
+4. Connect frontend mock-data flows to the FastAPI endpoints using `BACKEND_API_URL=http://localhost:8000`.
+
+Frontend never runs SQL directly. It calls FastAPI endpoints; the backend executes the named raw SQL query via `sql_registry`.
+
+### Shared integration check
+
+- Every `-- name: ...` tag must exactly match the corresponding `sql_registry.get(...)` name.
+- Test the core `ADMIN`, `TEKNIK_SORUMLU`, and `ADAY` flows against PostgreSQL and then through the frontend.
+
 ## 📌 Oturum 1: Backend Altyapısı, Raw SQL Mimarisi & Baidu Unlimited-OCR Entegrasyonu
 - **Tarih:** 29 Ekim 2026
 - **Geliştiriciler:** Yakup Karataş (Backend, AI/OCR & Yapısal SQL) & Senior Developer AI Assistant

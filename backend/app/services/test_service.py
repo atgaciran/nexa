@@ -1,4 +1,3 @@
-import json
 from typing import Any, Dict, List
 
 from fastapi import HTTPException, status
@@ -38,7 +37,7 @@ class TestService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
         if exam.questions is not None:
             questions = [question.model_dump() for question in exam.questions]
-            await db.execute(sql_registry.get("replace_exam_questions"), exam_id, json.dumps(questions))
+            await db.execute(sql_registry.get("replace_exam_questions"), exam_id, questions)
         return updated
 
     @staticmethod

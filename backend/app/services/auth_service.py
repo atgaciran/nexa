@@ -47,6 +47,13 @@ class AuthService:
         return await db.fetch_all(sql_registry.get("list_users"), role)
 
     @staticmethod
+    async def get_user(user_id: str) -> Dict[str, Any]:
+        user = await db.fetch_one(sql_registry.get("get_user_by_id"), user_id)
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+        return user
+
+    @staticmethod
     async def update_user(user_id: str, user: UserAdminUpdate) -> Dict[str, Any]:
         updated = await db.fetch_one(
             sql_registry.get("update_user"), user_id, user.name, user.email, user.phone,

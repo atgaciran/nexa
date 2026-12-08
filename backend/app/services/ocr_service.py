@@ -1,4 +1,3 @@
-import json
 import os
 import shutil
 from typing import Any, Dict, Optional
@@ -31,8 +30,21 @@ class OCRService:
         pages = DocumentPreprocessor.prepare_document_pages(file_path, os.path.join(target_dir, "pages"))
         raw_text, duration = ocr_engine.parse_document(pages, original_file=file_path)
         parsed_data = CVParser.parse_cv_text(raw_text)
-        ocr_result = await db.fetch_one(sql_registry.get("insert_ocr_result"), applicant_id, raw_text, json.dumps(parsed_data), len(pages), settings.OCR_MODEL_NAME, duration)
-        applicant = await db.fetch_one(sql_registry.get("update_applicant_from_ocr"), applicant_id, parsed_data.get("phone"), parsed_data.get("location"), parsed_data.get("skills"), parsed_data.get("experience_years"))
+        ocr_result = await db.fetch_one(
+            sql_registry.get("insert_ocr_result"),
+            applicant_id,
+            raw_text,
+            parsed_data,
+            len(pages),
+            settings.OCR_MODEL_NAME,
+            duration,
+        )
+        applicant = await db.fetch_one(
+            sql_registry.get("update_applicant_from_ocr"),
+            applicant_id,
+            parsed_data.get("phone"),
+            parsed_data.get("location"),
+        )
         return {"applicant_id": applicant_id, "file_path": file_path, "ocr_result": ocr_result, "updated_applicant": applicant}
 
     @staticmethod
@@ -40,6 +52,4 @@ class OCRService:
         record = await db.fetch_one(sql_registry.get("get_ocr_by_applicant_id"), applicant_id)
         if not record:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No OCR result found for this applicant.")
-        if isinstance(record.get("parsed_data"), str):
-            record["parsed_data"] = json.loads(record["parsed_data"])
         return record
