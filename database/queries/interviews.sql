@@ -1,28 +1,120 @@
 -- =============================================================================
--- NEXA HR MANAGEMENT SYSTEM - INTERVIEW & VIDEO CONFERENCE QUERIES
--- Responsible: Yakup Karataş & Tolga Seymen
--- 
--- NOTE: Left blank for manual SQL implementation.
--- See `database/SQL_QUERIES_GUIDE.md` for exact query definitions:
---   -- name: schedule_interview
---   -- name: get_interviews_by_applicant
---   -- name: get_interview_by_id
---   -- name: get_upcoming_interviews
---   -- name: update_interview_status
+-- NEXA HR MANAGEMENT SYSTEM - INTERVIEW & VIDEO CONFERENCE QUERIES (3 Sorgu)
+-- Responsible: Tolga Seymen
+-- Referans: database/schema/01_init_schema.sql & backend/app/services/interview_service.py
 -- =============================================================================
 
--- name: schedule_interview
+-- Parametreler: $1=applicant_id (UUID|NULL)
+-- name: list_interviews
 
+SELECT
+    i.id,
+    i.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    a.email AS applicant_email,
+    i.interviewer_id,
+    i.interviewer_name,
+    i.interviewer_role,
+    i.scheduled_date,
+    i.scheduled_time,
+    i.meeting_link,
+    i.status,
+    i.notes,
+    i.created_at
+FROM interviews i
+JOIN applicants a ON a.id = i.applicant_id
+WHERE ($1::uuid IS NULL OR i.applicant_id = $1::uuid)
+ORDER BY i.scheduled_date ASC, i.scheduled_time ASC;    
 
--- name: get_interviews_by_applicant
+-- Parametreler: $1=applicant_id, $2=interviewer_id, $3=interviewer_name, $4=interviewer_role, $5=scheduled_date, $6=scheduled_time, $7=meeting_link, $8=notes
+-- name: insert_interview
 
+WITH inserted AS(
+    INSERT INTO interviews (
+        applicant_id,
+        interviewer_id,
+        interviewer_name,
+        interviewer_role,
+        scheduled_date,
+        scheduled_time,
+        meeting_link,
+        notes
+    )
+    VALUES (
+        $1,
+        $2,
+        $3,
+        $4::user_role,
+        $5,
+        $6,
+        $7,
+        $8
+    )
+    RETURNING
+        id,
+        applicant_id,
+        interviewer_id,
+        interviewer_name,
+        interviewer_role,
+        scheduled_date,
+        scheduled_time,
+        meeting_link,
+        status,
+        notes,
+        created_at
+)
+SELECT
+    ins.id,
+    ins.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    a.email AS applicant_email,
+    ins.interviewer_id,
+    ins.interviewer_name,
+    ins.interviewer_role,
+    ins.scheduled_date,
+    ins.scheduled_time,
+    ins.meeting_link,
+    ins.status,
+    ins.notes,
+    ins.created_at
+FROM inserted ins
+JOIN applicants a ON a.id = ins.applicant_id;
 
--- name: get_interview_by_id
-
-
--- name: get_upcoming_interviews
-
-
+-- Parametreler: $1=interview_id, $2=status, $3=notes
 -- name: update_interview_status
 
-
+WITH updated AS (
+    UPDATE interviews
+    SET
+        status = $2::interview_status,
+        notes = COALESCE($3, notes)
+    WHERE id = $1
+    RETURNING
+        id,
+        applicant_id,
+        interviewer_id,
+        interviewer_name,
+        interviewer_role,
+        scheduled_date,
+        scheduled_time,
+        meeting_link,
+        status,
+        notes,
+        created_at
+)
+SELECT
+    u.id,
+    u.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    a.email AS applicant_email,
+    u.interviewer_id,
+    u.interviewer_name,
+    u.interviewer_role,
+    u.scheduled_date,
+    u.scheduled_time,
+    u.meeting_link,
+    u.status,
+    u.notes,
+    u.created_at
+FROM updated u
+JOIN applicants a ON a.id = u.applicant_id;

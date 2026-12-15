@@ -1,28 +1,297 @@
 -- =============================================================================
--- NEXA HR MANAGEMENT SYSTEM - TEST & TECHNICAL ASSESSMENT QUERIES
--- Responsible: Yakup Karataş & Tolga Seymen
--- 
--- NOTE: Left blank for manual SQL implementation.
--- See `database/SQL_QUERIES_GUIDE.md` for exact query definitions:
---   -- name: assign_test
---   -- name: get_tests_by_applicant
---   -- name: get_test_by_id
---   -- name: update_test_score
---   -- name: list_all_tests
+-- NEXA HR MANAGEMENT SYSTEM - EXAM & ASSIGNMENT QUERIES (13 Sorgu)
+-- Responsible: Tolga Seymen
+-- Referans: database/schema/01_init_schema.sql & backend/app/services/test_service.py
 -- =============================================================================
 
--- name: assign_test
+-- Parametreler: Yok
+-- name: list_exams
+
+SELECT 
+    id,
+    title,
+    type,
+    description,
+    duration_minutes,
+    question_count,
+    passing_score,
+    created_at
+FROM exams
+ORDER BY created_at DESC;
+
+-- Parametreler: $1=title, $2=type, $3=description, $4=duration_minutes, $5=question_count, $6=passing_score, $7=created_by
+-- name: insert_exam
+
+INSERT INTO exams (
+    title,
+    type,
+    description,
+    duration_minutes,
+    question_count,
+    passing_score,
+    created_by
+) VALUES (
+    $1,
+    $2::exam_type,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7
+)
+RETURNING 
+    id,
+    title,
+    type,
+    description,
+    duration_minutes,
+    question_count,
+    passing_score,
+    created_at;
+
+-- Parametreler: $1=exam_id, $2=question_text, $3=options (JSONB), $4=correct_option_index, $5=points, $6=sort_order
+-- name: insert_question
+
+INSERT INTO exam_questions (
+    exam_id,
+    question_text,
+    options,
+    correct_option_index,
+    points,
+    sort_order
+) VALUES (
+    $1,
+    $2,
+    $3::jsonb,
+    $4,
+    $5,
+    $6
+);
 
 
--- name: get_tests_by_applicant
+-- Parametreler: $1=exam_id
+-- name: get_exam_by_id
 
+SELECT 
+    id,
+    title,
+    type,
+    description,
+    duration_minutes,
+    question_count,
+    passing_score,
+    created_at
+FROM exams
+WHERE id = $1;
 
--- name: get_test_by_id
+-- Parametreler: $1=exam_id, $2=title, $3=type, $4=description, $5=duration_minutes, $6=passing_score
+-- name: update_exam
 
+UPDATE exams
+SET
+    title = COALESCE($2, title),
+    type = COALESCE($3::exam_type, type),
+    description = COALESCE($4, description),
+    duration_minutes = COALESCE($5, duration_minutes),
+    passing_score = COALESCE($6, passing_score)
+WHERE id = $1
+RETURNING 
+    id,
+    title,
+    type,
+    description,
+    duration_minutes,
+    question_count,
+    passing_score,
+    created_at;
 
--- name: update_test_score
+-- Parametreler: $1=exam_id, $2=questions (JSONB dizi)
+-- name: replace_exam_questions
 
+WITH deleted AS (
+    DELETE FROM exam_questions
+    WHERE exam_id = $1
+),    
+    inserted AS (
+        INSERT INTO exam_questions (
+            exam_id,
+            question_text,
+            options,
+            correct_option_index,
+            points,
+            sort_order
+        ) SELECT 
+            $1,
+            q->>'question_text',
+            q->'options',
+            (q->>'correct_option_index')::int,
+            COALESCE((q->>'points')::int, 10),
+            COALESCE((q->>'sort_order')::int, 0)
+            FROM jsonb_array_elements($2::jsonb) AS q
+            RETURNING id
+        )
+    UPDATE exams 
+    SET question_count = (
+     SELECT COUNT(*) FROM inserted   
+    )
+    WHERE id = $1;
+   
+-- Parametreler: $1=exam_id
+-- name: delete_exam
 
--- name: list_all_tests
+DELETE FROM exams
+WHERE id=$1
+RETURNING id;
 
+-- Parametreler: $1=exam_id, $2=applicant_id
+-- name: assign_exam_to_applicant
 
+WITH inserted AS (
+    INSERT INTO exam_assignments (exam_id, applicant_id)
+    VALUES ($1, $2)
+    RETURNING id, exam_id, applicant_id, status, score, assigned_at, completed_at
+),
+updated_applicant AS (
+    UPDATE applicants
+    SET assigned_exams_count = assigned_exams_count + 1
+    WHERE id = $2
+)
+SELECT
+    ins.id,
+    ins.exam_id,
+    e.title AS exam_title,
+    e.type AS exam_type,
+    ins.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    ins.status,
+    ins.score,
+    ins.assigned_at,
+    ins.completed_at
+FROM inserted ins
+JOIN exams e ON e.id = ins.exam_id
+JOIN applicants a ON a.id = ins.applicant_id;
+
+-- Parametreler: Yok
+-- name: list_exam_assignments
+
+SELECT
+    ea.id,
+    ea.exam_id,
+    e.title AS exam_title,
+    e.type AS exam_type,
+    ea.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    ea.status,
+    ea.score,
+    ea.assigned_at,
+    ea.completed_at
+FROM exam_assignments ea
+JOIN exams e ON e.id = ea.exam_id
+JOIN applicants a ON a.id = ea.applicant_id
+ORDER BY ea.assigned_at DESC;
+
+-- Parametreler: $1=exam_id, $2=applicant_id
+-- name: unassign_exam_from_applicant
+
+WITH deleted AS (
+    DELETE FROM exam_assignments
+    WHERE exam_id = $1 AND applicant_id = $2
+    RETURNING id
+),
+updated_applicant AS (
+    UPDATE applicants
+    SET assigned_exams_count = GREATEST(assigned_exams_count - 1, 0)
+    WHERE id = $2 AND EXISTS (SELECT 1 FROM deleted)
+)
+SELECT id FROM deleted;
+
+-- Parametreler: $1=applicant_id
+-- name: list_applicant_assignments
+
+SELECT
+    ea.id,
+    ea.exam_id,
+    e.title AS exam_title,
+    e.type AS exam_type,
+    ea.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    ea.status,
+    ea.score,
+    ea.assigned_at,
+    ea.completed_at
+FROM exam_assignments ea
+JOIN exams e ON e.id = ea.exam_id
+JOIN applicants a ON a.id = ea.applicant_id
+WHERE ea.applicant_id = $1
+ORDER BY ea.assigned_at DESC;
+
+-- Parametreler: $1=assignment_id, $2=applicant_id
+-- name: get_exam_with_questions
+
+SELECT
+    ea.id AS assignment_id,
+    jsonb_build_object(
+        'id', e.id,
+        'title', e.title,
+        'type', e.type,
+        'description', e.description,
+        'duration_minutes', e.duration_minutes,
+        'question_count', e.question_count,
+        'passing_score', e.passing_score,
+        'created_at', e.created_at
+    ) AS exam,
+    COALESCE(
+        (
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', q.id,
+                    'question_text', q.question_text,
+                    'options', q.options,
+                    'correct_option_index', q.correct_option_index,
+                    'points', q.points,
+                    'sort_order', q.sort_order
+                )
+                ORDER BY q.sort_order ASC
+            )
+            FROM exam_questions q
+            WHERE q.exam_id = e.id
+        ),
+        '[]'::jsonb
+    ) AS questions
+FROM exam_assignments ea
+JOIN exams e ON e.id = ea.exam_id
+WHERE ea.id = $1 AND ea.applicant_id = $2;
+
+-- Parametreler: $1=assignment_id, $2=applicant_id, $3=score
+-- name: submit_exam_score
+
+WITH updated AS (
+    UPDATE exam_assignments
+    SET
+        status = 'TAMAMLANDI',
+        score = $3,
+        completed_at = CURRENT_TIMESTAMP
+    WHERE id = $1
+      AND applicant_id = $2
+      AND status <> 'TAMAMLANDI'
+    RETURNING id, exam_id, applicant_id, status, score, assigned_at, completed_at
+),
+updated_applicant AS (
+    UPDATE applicants
+    SET completed_exams_count = completed_exams_count + 1
+    WHERE id = $2 AND EXISTS (SELECT 1 FROM updated)
+)
+SELECT
+    u.id,
+    u.exam_id,
+    e.title AS exam_title,
+    e.type AS exam_type,
+    u.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    u.status,
+    u.score,
+    u.assigned_at,
+    u.completed_at
+FROM updated u
+JOIN exams e ON e.id = u.exam_id
+JOIN applicants a ON a.id = u.applicant_id;

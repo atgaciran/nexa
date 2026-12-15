@@ -1,32 +1,319 @@
 -- =============================================================================
--- NEXA HR MANAGEMENT SYSTEM - APPLICANT MANAGEMENT QUERIES
--- Responsible: Yakup Karataş & Tolga Seymen
--- 
--- NOTE: Left blank for manual SQL implementation.
--- See `database/SQL_QUERIES_GUIDE.md` for exact query definitions:
---   -- name: get_all_applicants
---   -- name: get_applicant_by_id
---   -- name: insert_applicant
---   -- name: update_applicant_status
---   -- name: search_applicants_by_skill
---   -- name: delete_applicant
+-- NEXA HR MANAGEMENT SYSTEM - APPLICANT MANAGEMENT QUERIES (9 Sorgu)
+-- Responsible: Tolga Seymen
+-- Referans: database/schema/01_init_schema.sql & backend/app/services/applicant_service.py
 -- =============================================================================
 
--- name: get_all_applicants
+-- Parametreler: $1=search (text|NULL), $2=status (applicant_status|NULL), $3=position (text|NULL), $4=limit, $5=offset
+-- name: list_applicants
+
+SELECT
+    a.id,
+    a.first_name,
+    a.last_name,
+    a.email,
+    a.phone,
+    a.address,
+    a.applied_position,
+    a.status,
+    a.pre_interview_notes,
+    a.overall_score,
+    a.kvkk_approved,
+    a.kvkk_approved_at,
+    a.assigned_exams_count,
+    a.completed_exams_count,
+    a.cv_file_path,
+    a.ocr_raw_text,
+    a.created_at,
+    a.updated_at,
+    COALESCE(
+        (
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id',e.id,
+                    'criteria_title',e.criteria_title,
+                    'score', e.score,
+                    'max_score', e.max_score,
+                    'evaluator_name', e.evaluator_name,
+                    'evaluator_role', e.evaluator_role,
+                    'comment', e.comment,
+                    'created_at', e.created_at
+                )
+                ORDER BY e.created_at DESC
+            )
+            FROM evaluations e
+            WHERE e.applicant_id = a.id
+        ),
+        '[]'::jsonb
+    )AS evaluations
+
+FROM 
+    applicants a
+    WHERE(
+        $1::text IS NULL OR
+        a.first_name ILIKE '%' || $1 || '%' OR
+        a.last_name ILIKE '%' || $1 || '%' OR
+        a.email ILIKE '%' || $1 || '%'
+    )
+    AND ($2::applicant_status IS NULL OR a.status = $2::applicant_status)
+    AND ($3::text IS NULL OR a.applied_position ILIKE '%' || $3 || '%')
+    ORDER BY a.created_at DESC
+    LIMIT $4 OFFSET $5;
+    
 
 
+-- Parametreler: $1=applicant_id (UUID)
 -- name: get_applicant_by_id
 
+SELECT
+    a.id,
+    a.first_name,
+    a.last_name,
+    a.email,
+    a.phone,
+    a.address,
+    a.applied_position,
+    a.status,
+    a.pre_interview_notes,
+    a.overall_score,
+    a.kvkk_approved,
+    a.kvkk_approved_at,
+    a.assigned_exams_count,
+    a.completed_exams_count,
+    a.cv_file_path,
+    a.ocr_raw_text,
+    a.created_at,
+    a.updated_at,
+    COALESCE(
+        (
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id',e.id,
+                    'criteria_title',e.criteria_title,
+                    'score', e.score,
+                    'max_score', e.max_score,
+                    'evaluator_name', e.evaluator_name,
+                    'evaluator_role', e.evaluator_role,
+                    'comment', e.comment,
+                    'created_at', e.created_at
+                )
+                ORDER BY e.created_at DESC
+            )
+            FROM evaluations e
+            WHERE e.applicant_id = a.id
+        ),
+        '[]'::jsonb
+    )AS evaluations
 
+FROM 
+    applicants a
+WHERE a.id = $1;
+
+
+-- Parametreler: $1=email
+-- name: get_applicant_by_email
+
+SELECT
+    a.id,
+    a.first_name,
+    a.last_name,
+    a.email,
+    a.phone,
+    a.address,
+    a.applied_position,
+    a.status,
+    a.pre_interview_notes,
+    a.overall_score,
+    a.kvkk_approved,
+    a.kvkk_approved_at,
+    a.assigned_exams_count,
+    a.completed_exams_count,
+    a.cv_file_path,
+    a.ocr_raw_text,
+    a.created_at,
+    a.updated_at,
+    COALESCE(
+        (
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id',e.id,
+                    'criteria_title',e.criteria_title,
+                    'score', e.score,
+                    'max_score', e.max_score,
+                    'evaluator_name', e.evaluator_name,
+                    'evaluator_role', e.evaluator_role,
+                    'comment', e.comment,
+                    'created_at', e.created_at
+                )
+                ORDER BY e.created_at DESC
+            )
+            FROM evaluations e
+            WHERE e.applicant_id = a.id
+        ),
+        '[]'::jsonb
+    )AS evaluations
+
+FROM 
+    applicants a
+WHERE LOWER(a.email) = LOWER($1);
+
+
+-- Parametreler: $1=first_name, $2=last_name, $3=email, $4=phone, $5=address, $6=applied_position, $7=status
 -- name: insert_applicant
 
+INSERT INTO applicants (
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    applied_position,
+    status   
+)
+VALUES(
+    $1,$2,$3,$4,$5,$6,$7::applicant_status
+)
+RETURNING
+    id,
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    applied_position,
+    status,
+    pre_interview_notes,
+    overall_score,
+    kvkk_approved,
+    kvkk_approved_at,
+    assigned_exams_count,
+    completed_exams_count,
+    cv_file_path,
+    ocr_raw_text,
+    created_at,
+    updated_at;
 
--- name: update_applicant_status
+-- Parametreler: $1=applicant_id, $2=first_name, $3=last_name, $4=email, $5=phone, $6=address, $7=applied_position
+-- name: update_applicant
 
+UPDATE applicants
+SET 
+    first_name = COALESCE($2,first_name),
+    last_name = COALESCE($3,last_name),
+    email = COALESCE($4,email),
+    phone = COALESCE($5,phone),
+    address = COALESCE($6,address),
+    applied_position = COALESCE($7,applied_position),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING 
+    id,
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    applied_position,
+    status,
+    pre_interview_notes,
+    overall_score,
+    kvkk_approved,
+    kvkk_approved_at,
+    assigned_exams_count,
+    completed_exams_count,
+    cv_file_path,
+    ocr_raw_text,
+    created_at,
+    updated_at;
 
--- name: search_applicants_by_skill
-
-
+-- Parametreler: $1=applicant_id
 -- name: delete_applicant
 
+DELETE FROM applicants
+WHERE id = $1
+RETURNING id;
 
+-- Parametreler: $1=applicant_id, $2=new_status
+-- name: update_applicant_status
+
+UPDATE applicants
+SET
+    status = $2::applicant_status,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING 
+id,
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    applied_position,
+    status,
+    pre_interview_notes,
+    overall_score,
+    kvkk_approved,
+    kvkk_approved_at,
+    assigned_exams_count,
+    completed_exams_count,
+    cv_file_path,
+    ocr_raw_text,
+    created_at,
+    updated_at;
+
+-- Parametreler: $1=applicant_id, $2=notes
+-- name: update_pre_interview_notes
+
+UPDATE applicants
+SET 
+    pre_interview_notes = $2,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING 
+id,
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    applied_position,
+    status,
+    pre_interview_notes,
+    overall_score,
+    kvkk_approved,
+    kvkk_approved_at,
+    assigned_exams_count,
+    completed_exams_count,
+    cv_file_path,
+    ocr_raw_text,
+    created_at,
+    updated_at;
+
+-- Parametreler: $1=applicant_id
+-- name: approve_applicant_kvkk
+
+UPDATE applicants
+SET
+    kvkk_approved = TRUE,
+    kvkk_approved_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING 
+id,
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    applied_position,
+    status,
+    pre_interview_notes,
+    overall_score,
+    kvkk_approved,
+    kvkk_approved_at,
+    assigned_exams_count,
+    completed_exams_count,
+    cv_file_path,
+    ocr_raw_text,
+    created_at,
+    updated_at;
