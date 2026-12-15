@@ -573,3 +573,44 @@ Frontend ile tam uyumlu çalışacak standart uç noktalar:
 ### ✅ 3. Doğrulama & Sıradaki Adım
 - `app.db.sql_loader.sql_registry` ile yapılan kontrolde **toplam 44 / 44 sorgunun** (Yakup: 19, Tolga: 25) eksiksiz yüklendiği doğrulandı.
 - **Sıradaki Adım:** Tüm 44 sorguyu canlı PostgreSQL (`nexa_db`) üzerinde `NEXA_TEST_DB=1` ile test etmek, `frontend/.env.local` içinde `NEXT_PUBLIC_NEXA_API_MODE=remote` açarak `ADMIN`, `TEKNIK_SORUMLU` ve `ADAY` rollerini uçtan uca doğrulamak.
+
+
+---
+
+## 📌 Oturum 5: Frontend'in Mock Veriden Gerçek FastAPI + PostgreSQL Altyapısına Hazırlanması
+- **Tarih:** 15 Aralık 2026
+- **Geliştiriciler:** Tolga Seymen (Frontend & Entegrasyon) & Senior Developer AI Assistant
+- **Odak Noktası:** Frontend katmanının `NEXT_PUBLIC_NEXA_API_MODE=remote` modunda gerçek FastAPI + PostgreSQL backend'iyle sıfır mock sızıntısı ve gerçek UUID sözleşmeleriyle sorunsuz çalışması için kapsamlı denetim ve düzeltmelerin yapılması.
+
+---
+
+### 🔧 1. Tespit Edilen Eksikler ve Yapılan Düzeltmeler
+
+1. **API İstemcisi (`frontend/src/lib/api.ts`):**
+   - FastAPI router'larında `@router.get("/")` / `@router.post("/")` olarak tanımlanan `/users/`, `/applicants/`, `/exams/`, `/evaluations/`, `/interviews/` uç noktalarına trailing slash (`/`) eklendi; BFF proxy üzerinden oluşabilecek `307 Temporary Redirect` sorunu giderildi.
+   - FastAPI `422` Pydantic doğrulama hata dizileri (`detail: [...]`) okunabilir alan bazlı hata mesajlarına dönüştürüldü.
+   - `toUser`, `toApplicant`, `toExam`, `toEvaluation`, `toAssignment`, `toCriteria`, `toInterview` dönüştürücüleriyle `null` gelebilen alanlar ve ISO tarih/saat biçimleri normalize edildi; `createEvaluation` dönüş tipi `EvaluationItem` olarak tiplendi.
+
+2. **Oturum ve Veri Yönetimi (`frontend/src/context/AuthContext.tsx`):**
+   - `remote` modda `users`, `applicants`, `exams`, `examAssignments`, `criteria`, `interviews` koleksiyonları artık mock `initial*` verileri yerine boş (`[]`) başlar ve güvenli `GUEST_USER` yedeği kullanılır.
+   - Sayfa yenilendiğinde `token` çerezi varsa `api.me()` ile oturum otomatik geri yüklenir (geçersiz/süresi dolmuşsa çerezler temizlenir).
+   - `sessionVersion` tetikleyicisi eklendi; böylece varsayılan rol zaten `ADMIN` olsa bile giriş sonrasında tüm veriler PostgreSQL'den kesin olarak çekilir.
+   - Tüm mutasyonlar (`addApplicant`, `updateApplicant`, `deleteApplicant`, `updateApplicantStatus`, `addPreInterviewNotes`, `addEvaluation`, `addExam`, `updateExam`, `deleteExam`, `assignExamToApplicant`, `unassignExamFromApplicant`, `addCriteria`, `updateCriteria`, `deleteCriteria`, `scheduleInterview`, `approveKVKK`, `updateCurrentUser`, `updateUser`, `deleteUser`) artık `Date.now()` tabanlı sahte ID'ler yerine **backend'den dönen gerçek UUID'li kayıtlarla** state'i günceller.
+   - Aday `KABUL_EDILDI` yapıldığında PostgreSQL `trigger_applicant_accepted` tetikleyicisinin oluşturduğu gerçek kullanıcı kaydı `api.listUsers()` ile senkronize edilir.
+   - `logout()` çağrıldığında tüm remote state temizlenir.
+
+3. **BFF Rota Koruması (`frontend/src/proxy.ts`):**
+   - `NEXT_PUBLIC_NEXA_API_MODE=remote` aktifken `token` çerezi bulunmayan kullanıcıların korumalı sayfalara (`/admin-dashboard`, `/candidate`, `/users`, `/exams`, `/meetings`, `/evaluation`, `/supervisor-dashboard`, `/tech-*`, `/my-*`, `/kvkk`, `/profile`) doğrudan erişimi engellenip `/` giriş ekranına yönlendirildi.
+
+4. **Giriş Formu & Aday Sınav Çözüm Ekranı (`LoginForm.tsx`, `my-exams/[id]/solve/page.tsx`):**
+   - `LoginForm.tsx` içindeki yapay `400ms` gecikme kaldırıldı; mock hesap ipucu kartları yalnızca `mock` modda gösterilecek şekilde sınırlandı.
+   - Aday sınav çözme ekranında (`my-exams/[id]/solve/page.tsx`) remote modda sorular yüklenirken sahte `sampleQuestions` gösterilmesi engellendi; yükleniyor, hata ve boş soru durumları eklendi.
+
+5. **Yerel Canlı Ortam Yapılandırması (`frontend/.env.local` — `.gitignore` kapsamında):**
+   - `NEXT_PUBLIC_NEXA_API_MODE=remote`, `NEXT_PUBLIC_BACKEND_URL=http://localhost:8000` ve `BACKEND_API_URL=http://localhost:8000` ile yerel canlı mod aktif edildi.
+
+---
+
+### ✅ 2. Doğrulama & Notlar
+- `cd nexa/frontend && npx tsc --noEmit` → **0 hata** ile geçti.
+- **Küçük Backend Notu (İsteğe Bağlı İyileştirme):** Admin tarafındaki sınav detay/düzenleme ekranı (`/exams/[id]`) mevcut soruları düzenlemek için `exam.questions` alanını bekliyor; backend'deki `GET /api/v1/exams/{id}` (`ExamResponse`) şu an yalnızca `questionCount` döndürüyor (aday sınav çözme ucu `/my-exams/{id}/solve` soruların tamamını ayrı döndürdüğü için sınav çözümü eksiksiz çalışıyor).
