@@ -652,3 +652,33 @@ Kod tabanı (44/44 Raw SQL, FastAPI servisleri, OCR modülü, testler ve Next.js
    - `ADAY` girişi → KVKK onaylama → Atanan sınavı çözme ve otomatik puanlama → Mülakat linkini görme.
    - `ADMIN` → Adayı `KABUL_EDILDI` yapma → PostgreSQL trigger'ının `users` tablosuna otomatik kullanıcı oluşturduğunu `Kullanıcılar` ekranında doğrulama → CSV dışa aktarma.
 2. **Sunum & Jüri Hazırlığı:** ER diyagramı (`nexa_er_diagram.drawio.xml`), Raw SQL mimarisi (ORM'siz 44 sorgu, JSONB aggregation, Writable CTE, PostgreSQL Trigger) ve rol bazlı BFF proxy yapısının sunuma hazırlanması.
+
+---
+
+### 🎥 4. Online Toplantı Altyapısı Değerlendirmesi: Jitsi Meet (8x8 JaaS) vs. LiveKit (Karar Aşamasında)
+
+*"Sistem üzerinden aday ile admin veya teknik sorumlu online görüşme yapabilecektir"* şartı için iki temel WebRTC seçeneği resmi dokümantasyonlar üzerinden karşılaştırılmıştır. Nihai seçim ekip içinde (Tolga & Yakup) birlikte verilecektir; mevcut `interviews.meeting_link` sütunu her iki seçenekle de ek şema değişikliği gerektirmeden uyumludur.
+
+#### Karşılaştırma Tablosu
+
+| Kriter | Jitsi Public (`meet.jit.si`) | 8x8 JaaS (`8x8.vc`) | LiveKit Cloud (`Build` Planı) |
+| :--- | :--- | :--- | :--- |
+| **Ücretsiz Plan** | Ücretsiz (95 dk toplantı sınırı) | Ayda **25 MAU** (cihaz bazlı sayılır), sonrası \$99/ay | **\$0/ay** — **5.000 dk/ay**, **100 eşzamanlı kullanıcı**, **50 GB** trafik |
+| **3. Parti Giriş Zorunluluğu** | **Evet** — Moderatörün Google, GitHub veya Facebook ile giriş yapması gerekir | Hayır (Backend JWT ile oturum açılabilir) | **Hayır** — Tamamen FastAPI JWT oturumumuzla kontrol edilir |
+| **Next.js 16 Entegrasyonu** | `@jitsi/react-sdk` (`<JitsiMeeting>`, iframe) | `@jitsi/react-sdk` (`<JaaSMeeting>`, iframe) | `@livekit/components-react` (`<LiveKitRoom>` + `<VideoConference>`, native React) |
+| **Rol Bazlı Yetki (RBAC)** | Yok | JWT claim ile sınırlı | FastAPI'den `room_admin=True` (Admin/Teknik) ve standart katılım (Aday) |
+| **Self-Host Seçeneği** | Açık kaynak (ağır kurulum) | Yok (SaaS) | Açık kaynak (Apache-2.0, aynı SDK) |
+
+#### Seçenek A — Jitsi Meet / 8x8 JaaS
+- **Nasıl Uygulanır?**
+  - **Hızlı/Public yol:** `meet.jit.si` üzerinde benzersiz oda adı oluşturulur (`@jitsi/react-sdk` `<JitsiMeeting>` veya yeni sekme). Ancak moderatörün Google/GitHub/Facebook girişi yapması zorunludur.
+  - **JWT'li JaaS yolu (`8x8.vc`):** Backend'de 8x8 JaaS RSA private key ile JWT üretilir, frontend'de `<JaaSMeeting appId="..." roomName="..." jwt="..." />` gömülür.
+- **Artıları:** Hazır video konferans arayüzü, `meet.jit.si` ile sıfır backend kodu.
+- **Eksileri:** Public sunucuda 3. parti hesap girişi zorunlu; JaaS ücretsiz planı 25 MAU (cihaz bazlı) ile sınırlı ve iframe tabanlı.
+
+#### Seçenek B — LiveKit (`LiveKit Cloud` — Build Planı)
+- **Nasıl Uygulanır?**
+  - **Backend (FastAPI):** `livekit-api` paketi ve `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` değişkenleriyle `POST /api/v1/interviews/{interview_id}/token` ucu açılır (~15 satır Python). Mevcut `get_current_user` yetki kontrolüyle yalnızca ilgili aday ve yetkililer için oda JWT'si üretilir.
+  - **Frontend (Next.js 16):** `@livekit/components-react`, `@livekit/components-styles`, `livekit-client` paketleriyle `/meetings/[id]/room` sayfasında iframe olmadan doğrudan Nexa arayüzü içinde kamera, mikrofon, ekran paylaşımı ve sohbet açılır.
+- **Artıları:** 3. parti giriş istemez, yüksek ücretsiz limit (5.000 dk/ay), native React bileşeni, rol bazlı oda yetkisi, açık kaynak self-host esnekliği.
+- **Eksileri:** Ücretsiz LiveKit Cloud hesabı açılması ve backend'e 1 token endpoint'i eklenmesi gerekir.
