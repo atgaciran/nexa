@@ -529,3 +529,47 @@ Frontend ile tam uyumlu çalışacak standart uç noktalar:
    - PostgreSQL'de `nexa_db` veritabanının oluşturulup `python -m app.db.init_db` ile tabloların üretilmesi.
    - Örnek 3 başlangıç kullanıcısının (`ADMIN`, `TEKNIK_SORUMLU`, `ADAY`) seed olarak eklenip `http://localhost:8000/api/v1/docs` üzerinden test edilmesi.
    - Backend hazır olduğunda Tolga'nın `frontend/.env.local` içine `BACKEND_API_URL=http://localhost:8000` tanımlayarak `AuthContext.tsx` mock verilerini canlı `/api/v1/...` API'lerine bağlaması.
+
+
+---
+
+## 📌 Oturum 4: Tolga'nın 25 Raw SQL Sorgusunun Tamamlanması & Şema/Servis Hizalaması
+- **Tarih:** 15 Aralık 2026
+- **Geliştiriciler:** Tolga Seymen (Frontend & Arayüz-Tetiklemeli Raw SQL) & Senior Developer AI Assistant
+- **Odak Noktası:** `applicants.sql`, `tests.sql` ve `interviews.sql` dosyalarındaki toplam 25 Raw SQL sorgusunun güncel UUID şeması ve FastAPI servis kontratlarına göre eksiksiz yazılması ve `sql_registry` ile doğrulanması.
+
+---
+
+### 🎯 1. Tamamlanan Raw SQL Dosyaları (Toplam 25 Sorgu — Sistemde 44 / 44 Hazır)
+
+1. **`database/queries/applicants.sql` (9 Sorgu):**
+   - `list_applicants`, `get_applicant_by_id`, `get_applicant_by_email`: Aday bilgileriyle birlikte `evaluations` tablosundaki kayıtları tek sorguda `jsonb_agg(jsonb_build_object(...))` ile döndürür (`COALESCE(..., '[]'::jsonb)` ile boş dizi garantisi, `ILIKE` + `LIMIT/OFFSET` filtreleme ve sayfalama).
+   - `insert_applicant`, `update_applicant`, `delete_applicant`: `COALESCE` tabanlı kısmi güncelleme (`PATCH`), açık kolon listeli `RETURNING` sözleşmesi ve `ON DELETE CASCADE` uyumlu silme.
+   - `update_applicant_status`, `update_pre_interview_notes`, `approve_applicant_kvkk`: Statü güncelleme (`KABUL_EDILDI` olduğunda `trigger_applicant_accepted` tetiklenir), ön görüşme notu ve zaman damgalı KVKK onayı.
+
+2. **`database/queries/tests.sql` (13 Sorgu):**
+   - Sınav CRUD: `list_exams`, `insert_exam`, `insert_question`, `get_exam_by_id`, `update_exam`, `delete_exam`.
+   - `replace_exam_questions`: Tek bir PostgreSQL Writable CTE (`WITH deleted AS ..., inserted AS ... UPDATE exams ...`) ve `jsonb_array_elements($2::jsonb)` kullanarak eski soruları siler, yeni soruları ekler ve `exams.question_count` sütununu atomik olarak günceller.
+   - Atama ve Sınav Çözme: `assign_exam_to_applicant`, `list_exam_assignments`, `unassign_exam_from_applicant` (`GREATEST(assigned_exams_count - 1, 0)` korumasıyla), `list_applicant_assignments`, `get_exam_with_questions` (iç içe `exam` + `questions` JSONB), `submit_exam_score` (`status <> 'TAMAMLANDI'` çift gönderim koruması ve `completed_exams_count` artırımı).
+
+3. **`database/queries/interviews.sql` (3 Sorgu):**
+   - `list_interviews` (`$1::uuid IS NULL` ile hem Admin/Teknik tüm liste hem Aday filtresi), `insert_interview`, `update_interview_status` (Writable CTE + `JOIN applicants` ile `applicant_name` ve `applicant_email` alanlarını döndürür).
+
+---
+
+### 📚 2. Sorgular Yazılırken Neler Baz Alındı? (Eski Kılavuz Dosyası Hakkında Önemli Not)
+
+- **Eski Tarihli Dosya (`database/SQL_QUERIES_GUIDE.md` — 30 Ekim 2026):**
+  - Bu dosya projenin ilk kurulum aşamasından kalmadır ve eski `SERIAL` (integer) ID, İngilizce ENUM (`admin`, `hr`, `applied`, `scheduled`) ve eski sorgu isimlerini (`get_all_applicants`, `assign_test`, `schedule_interview`, `get_tests_by_applicant` vb.) içerir.
+  - Yakup'un 8 Aralık 2026'da tamamladığı güncel şema ve FastAPI servisleriyle uyumsuz olduğu için **baz alınmamıştır**.
+- **Birebir Baz Alınan Güncel Kaynaklar:**
+  1. **`database/schema/01_init_schema.sql`:** UUID Primary Key'ler, Türkçe ENUM tipleri (`user_role`, `applicant_status`, `exam_type`, `exam_assignment_status`, `interview_status`, `criteria_category`), `JSONB` sütunları (`options`, `parsed_data`), indeksler ve `trigger_applicant_accepted` trigger'ı.
+  2. **`backend/app/services/applicant_service.py`, `test_service.py`, `interview_service.py`:** `sql_registry.get(...)` ile çağrılan tam sorgu isimleri ve `$1, $2, ...` parametre sıraları.
+  3. **`backend/app/schemas/applicant.py`, `test.py`, `interview.py`:** `ApiModel` (camelCase dönüşümü) ve Pydantic yanıt modellerinin beklediği tam kolon isimleri (`evaluations`, `exam`, `questions`, `applicant_name`, `applicant_email`, `exam_title`, `exam_type`).
+  4. **`backend/app/db/session.py`:** `asyncpg` JSONB codec ayarı ve `NULL` gelebilen parametrelerde açık tip dönüşümleri (`$1::text`, `$1::uuid`, `$2::applicant_status`).
+
+---
+
+### ✅ 3. Doğrulama & Sıradaki Adım
+- `app.db.sql_loader.sql_registry` ile yapılan kontrolde **toplam 44 / 44 sorgunun** (Yakup: 19, Tolga: 25) eksiksiz yüklendiği doğrulandı.
+- **Sıradaki Adım:** Tüm 44 sorguyu canlı PostgreSQL (`nexa_db`) üzerinde `NEXA_TEST_DB=1` ile test etmek, `frontend/.env.local` içinde `NEXT_PUBLIC_NEXA_API_MODE=remote` açarak `ADMIN`, `TEKNIK_SORUMLU` ve `ADAY` rollerini uçtan uca doğrulamak.
