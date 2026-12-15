@@ -614,3 +614,41 @@ Frontend ile tam uyumlu çalışacak standart uç noktalar:
 ### ✅ 2. Doğrulama & Notlar
 - `cd nexa/frontend && npx tsc --noEmit` → **0 hata** ile geçti.
 - **Küçük Backend Notu (İsteğe Bağlı İyileştirme):** Admin tarafındaki sınav detay/düzenleme ekranı (`/exams/[id]`) mevcut soruları düzenlemek için `exam.questions` alanını bekliyor; backend'deki `GET /api/v1/exams/{id}` (`ExamResponse`) şu an yalnızca `questionCount` döndürüyor (aday sınav çözme ucu `/my-exams/{id}/solve` soruların tamamını ayrı döndürdüğü için sınav çözümü eksiksiz çalışıyor).
+
+---
+
+### 📋 3. Projede Geriye Kalan İşler & Görev Dağılımı (Güncel Yol Haritası)
+
+Kod tabanı (44/44 Raw SQL, FastAPI servisleri, OCR modülü, testler ve Next.js remote entegrasyonu) baştan sona incelenerek projenin teslim ve demo sunumuna tam hazır olması için geriye kalan tüm adımlar aşağıda **Yakup**, **Tolga** ve **Ortak** olarak ayrılmıştır.
+
+#### 🛠️ A. Yakup Karataş'ın Yapması Gerekenler (Backend, DB Testleri & AI OCR)
+1. **Tolga'nın 25 Raw SQL Sorgusunu Canlı PostgreSQL Testlerine Dahil Etme (`backend/tests/test_database_flows.py`):**
+   - Mevcut test dosyası şu an yalnızca Yakup'un 19 sorgusunu (`auth.sql`, `evaluations.sql`, `ocr.sql`) `conn.prepare()` ve HTTP testleriyle doğrulamaktadır.
+   - `applicants.sql` (9), `tests.sql` (13) ve `interviews.sql` (3) için de `conn.prepare()` + uçtan uca API testlerinin (aday CRUD, sınav oluşturma/soru güncelleme/atama/aday sınav çözme ve puanlama, mülakat planlama/statü güncelleme) eklenip `NEXA_TEST_DB=1` ile tamamının yeşil geçmesi sağlanmalıdır.
+2. **Başlangıç Verisi / Seed Script Oluşturma (`backend/app/db/seed_db.py`):**
+   - `init_db.py` şu an yalnızca tabloları kuruyor; demo ve canlı test için varsayılan `ADMIN`, `TEKNIK_SORUMLU` ve `ADAY` kullanıcılarını + örnek değerlendirme kriterlerini tek komutla ekleyecek idempotent bir seed script (`python -m app.db.seed_db`) hazırlanmalıdır.
+   - `trigger_applicant_accepted` ile otomatik oluşturulan kabul edilmiş aday kullanıcılarının giriş yapabilmesi için varsayılan/ilk şifre akışı netleştirilmelidir.
+3. **Sınav Detayında Soru Listesi Dönülmesi (`GET /api/v1/exams/{id}`):**
+   - `backend/app/schemas/test.py` (`ExamResponse`) ve `TestService.get_exam` şu an yalnızca `questionCount` dönmektedir. Admin'in `/exams/[id]` ekranında var olan bir sınavın sorularını görebilmesi ve düzenleyebilmesi için yalnızca `ADMIN`/`TEKNIK_SORUMLU` yetkisiyle `questions` dizisini dönen detay yanıtı eklenmelidir.
+4. **CV İndirme Uç Noktası (`backend/app/api/v1/ocr.py`):**
+   - Yükleme (`POST /api/v1/ocr/upload-cv/{applicant_id}`) ve OCR sonucu (`GET /api/v1/ocr/results/{applicant_id}`) hazır; aday detay ekranındaki "CV İndir" butonunun gerçek dosyayı indirebilmesi için `GET /api/v1/ocr/download-cv/{applicant_id}` (`FileResponse`) ucu eklenmelidir.
+5. **AI Unlimited-OCR Gerçek PDF Doğrulaması & Eski Kılavuz Temizliği:**
+   - OCR motorunun (`app/ocr/unlimited_ocr_engine.py`) canlı ortamda gerçek bir PDF CV ile uçtan uca test edilmesi.
+   - İlk kurulumdan kalan ve güncel UUID/Türkçe ENUM şemasıyla uyumsuz olan `database/SQL_QUERIES_GUIDE.md` dosyasının güncel şemaya göre revize edilmesi veya üstüne "Arşiv / Eski Taslak" uyarısı eklenmesi.
+
+#### 🎨 B. Tolga Seymen'in Yapması Gerekenler (Frontend & Canlı Bağlantılar)
+1. **CV Yükleme, CV İndirme & AI OCR Sonuç Arayüzü (`frontend/src/lib/api.ts`, `candidate/[id]/page.tsx`):**
+   - `api.ts` içine `uploadApplicantCv(id, file)` (`FormData`) ve `getApplicantOcrResult(id)` fonksiyonları eklenmeli; aday detay ekranında gerçek PDF yükleme, "CV İndir" bağlantısı ve OCR'dan çıkarılan beceri/deneyim/ham metin önizlemesi bağlanmalıdır.
+2. **Mülakat Durumu Güncelleme & Çalışan Görüşme Linki (`meetings/page.tsx`, `tech-meetings/page.tsx`):**
+   - Backend'de hazır olan `PATCH /api/v1/interviews/{id}/status` ucu `api.ts` + `AuthContext` üzerinden toplantı tablolarına bağlanarak mülakatların `PLANLANDI` → `TAMAMLANDI` / `IPTAL` yapılabilmesi sağlanmalıdır.
+   - Sahte `https://meet.nexa.com/room/...` linki yerine demoda gerçekten açılabilen bir WebRTC linki (ör. `https://meet.jit.si/nexa-...`) veya toplantı planlama modalına özel link girişi alanı eklenmelidir.
+3. **Remote Modda Hata / Yükleniyor Geri Bildirimleri:**
+   - Şu an bazı mutasyon hataları yalnızca `console.error` ile loglanıyor; kritik formlarda (aday ekleme, sınav kaydetme, mülakat planlama) kullanıcıya toast/alert hata bildirimi ve veri yüklenirken kısa loading göstergesi eklenebilir.
+
+#### 🤝 C. Ortak Yapılacaklar (Canlı Uçtan Uca Doğrulama & Demo Sunumu)
+1. **Tam Yığın (Full-Stack) Canlı Test:** PostgreSQL (`nexa_db`) + FastAPI (`python run.py`) + Next.js (`npm run dev`, `NEXT_PUBLIC_NEXA_API_MODE=remote`) birlikte çalıştırılarak şu ana akışın uçtan uca doğrulanması:
+   - `ADMIN` girişi → Aday ekleme → CV yükleme (OCR) → Ön görüşme notu → Sınav oluşturma & adaya atama → Online mülakat planlama.
+   - `TEKNIK_SORUMLU` girişi → Değerlendirme kriteri ekleme → Adayı puanlama ve yorum yazma.
+   - `ADAY` girişi → KVKK onaylama → Atanan sınavı çözme ve otomatik puanlama → Mülakat linkini görme.
+   - `ADMIN` → Adayı `KABUL_EDILDI` yapma → PostgreSQL trigger'ının `users` tablosuna otomatik kullanıcı oluşturduğunu `Kullanıcılar` ekranında doğrulama → CSV dışa aktarma.
+2. **Sunum & Jüri Hazırlığı:** ER diyagramı (`nexa_er_diagram.drawio.xml`), Raw SQL mimarisi (ORM'siz 44 sorgu, JSONB aggregation, Writable CTE, PostgreSQL Trigger) ve rol bazlı BFF proxy yapısının sunuma hazırlanması.
