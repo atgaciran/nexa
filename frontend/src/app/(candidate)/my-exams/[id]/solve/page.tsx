@@ -68,17 +68,29 @@ function CandidateSolveExamContent({
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [isSaved, setIsSaved] = useState(false);
   const [remoteQuestions, setRemoteQuestions] = useState<typeof sampleQuestions | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isRemoteApiEnabled || !assignment) return;
+    let cancelled = false;
+    setLoadError(null);
     void api.getExamForSolving(assignment.id)
-      .then((result) => setRemoteQuestions(result.questions.map((question) => ({
-        id: question.id,
-        text: question.questionText,
-        options: question.options,
-        correctOption: -1,
-      }))))
-      .catch(console.error);
+      .then((result) => {
+        if (cancelled) return;
+        setRemoteQuestions(result.questions.map((question) => ({
+          id: question.id,
+          text: question.questionText,
+          options: question.options,
+          correctOption: -1,
+        })));
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setLoadError(error instanceof Error ? error.message : "Sınav soruları yüklenemedi.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [assignment]);
 
   if (!assignment) {
@@ -92,9 +104,40 @@ function CandidateSolveExamContent({
     );
   }
 
-  const questions = remoteQuestions ?? sampleQuestions;
+  if (isRemoteApiEnabled && loadError) {
+    return (
+      <div className="p-8 text-center bg-white rounded shadow max-w-xl mx-auto mt-8 space-y-3">
+        <h2 className="text-lg font-bold text-red-700">Sınav yüklenemedi</h2>
+        <p className="text-sm text-gray-600">{loadError}</p>
+        <Button variant="secondary" size="sm" onClick={() => router.push("/my-exams")}>
+          ← Sınavlarıma Dön
+        </Button>
+      </div>
+    );
+  }
+
+  if (isRemoteApiEnabled && remoteQuestions === null) {
+    return (
+      <div className="p-8 text-center bg-white rounded shadow max-w-xl mx-auto mt-8 text-sm text-gray-600">
+        Sınav soruları yükleniyor...
+      </div>
+    );
+  }
+
+  const questions = isRemoteApiEnabled ? (remoteQuestions ?? []) : sampleQuestions;
   const totalQuestions = questions.length;
   const currentQ = questions[currentPage - 1];
+
+  if (totalQuestions === 0 || !currentQ) {
+    return (
+      <div className="p-8 text-center bg-white rounded shadow max-w-xl mx-auto mt-8 space-y-3">
+        <h2 className="text-lg font-bold text-black">Bu sınavda henüz soru bulunmuyor</h2>
+        <Button variant="secondary" size="sm" onClick={() => router.push("/my-exams")}>
+          ← Sınavlarıma Dön
+        </Button>
+      </div>
+    );
+  }
 
   const handleSelectOption = (optIndex: number) => {
     setAnswers((prev) => ({

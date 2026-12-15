@@ -111,6 +111,14 @@ export function proxy(request: NextRequest) {
     pathname.startsWith('/my-meetings') ||
     pathname.startsWith('/kvkk');
 
+  const isProtectedRoute =
+    isAdminRoute || isSupervisorRoute || isCandidateRoute || pathname.startsWith('/profile');
+
+  // Remote API modunda oturum açmadan korumalı sayfalara erişimi engelle
+  if (process.env.NEXT_PUBLIC_NEXA_API_MODE === 'remote' && isProtectedRoute && !tokenCookie) {
+    return NextResponse.redirect(new URL('/', request.url));
+  }
+
   // Token ve rol çerezi mevcutsa rol uyumsuzluğunu önle
   if (tokenCookie && roleCookie) {
     if (isAdminRoute && roleCookie !== 'ADMIN') {
