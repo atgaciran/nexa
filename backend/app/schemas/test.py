@@ -59,6 +59,14 @@ class ExamAssignmentCreate(ApiModel):
     applicant_id: UUID
 
 
+class ExamQuestionDetailResponse(ExamQuestionResponse):
+    correct_option_index: int
+
+
+class ExamDetailResponse(ExamResponse):
+    questions: List[ExamQuestionDetailResponse] = Field(default_factory=list)
+
+
 class ExamAssignmentResponse(ApiModel):
     id: UUID
     exam_id: UUID

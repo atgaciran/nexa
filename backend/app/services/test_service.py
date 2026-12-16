@@ -1,4 +1,5 @@
 from typing import Any, Dict, List
+from uuid import UUID
 
 from fastapi import HTTPException, status
 from app.db.session import db
@@ -13,12 +14,13 @@ class TestService:
 
     @staticmethod
     async def create_exam(exam: ExamCreate, user_id: str) -> Dict[str, Any]:
-        created = await db.fetch_one(sql_registry.get("insert_exam"), exam.title, exam.type, exam.description, exam.duration_minutes, len(exam.questions), exam.passing_score, user_id)
-        if not created:
-            raise HTTPException(status_code=500, detail="Exam could not be created.")
-        for question in exam.questions:
-            await db.execute(sql_registry.get("insert_question"), created["id"], question.question_text, question.options, question.correct_option_index, question.points, question.sort_order)
-        return created
+        async with db.transaction() as connection:
+            created = await connection.fetchrow(sql_registry.get("insert_exam"), exam.title, exam.type, exam.description, exam.duration_minutes, len(exam.questions), exam.passing_score, user_id)
+            if not created:
+                raise HTTPException(status_code=500, detail="Exam could not be created.")
+            for question in exam.questions:
+                await connection.execute(sql_registry.get("insert_question"), created["id"], question.question_text, question.options, question.correct_option_index, question.points, question.sort_order)
+            return dict(created)
 
     @staticmethod
     async def get_exam(exam_id: str) -> Dict[str, Any]:
@@ -29,16 +31,17 @@ class TestService:
 
     @staticmethod
     async def update_exam(exam_id: str, exam: ExamUpdate) -> Dict[str, Any]:
-        updated = await db.fetch_one(
-            sql_registry.get("update_exam"), exam_id, exam.title, exam.type,
-            exam.description, exam.duration_minutes, exam.passing_score,
-        )
-        if not updated:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
-        if exam.questions is not None:
-            questions = [question.model_dump() for question in exam.questions]
-            await db.execute(sql_registry.get("replace_exam_questions"), exam_id, questions)
-        return updated
+        async with db.transaction() as connection:
+            updated = await connection.fetchrow(
+                sql_registry.get("update_exam"), exam_id, exam.title, exam.type,
+                exam.description, exam.duration_minutes, exam.passing_score,
+            )
+            if not updated:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
+            if exam.questions is not None:
+                questions = [question.model_dump() for question in exam.questions]
+                await connection.execute(sql_registry.get("replace_exam_questions"), exam_id, questions)
+            return dict(await connection.fetchrow(sql_registry.get("get_exam_by_id"), exam_id))
 
     @staticmethod
     async def delete_exam(exam_id: str) -> None:
@@ -81,7 +84,7 @@ class TestService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")
         questions = scoring_data.get("questions", [])
         possible = sum(question.get("points", 0) for question in questions)
-        earned = sum(question.get("points", 0) for question in questions if submission.answers.get(question["id"]) == question.get("correct_option_index"))
+        earned = sum(question.get("points", 0) for question in questions if submission.answers.get(UUID(str(question["id"]))) == question.get("correct_option_index"))
         score = round((earned / possible) * 100, 2) if possible else 0
         result = await db.fetch_one(sql_registry.get("submit_exam_score"), assignment_id, applicant_id, score)
         if not result:

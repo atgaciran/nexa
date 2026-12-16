@@ -6,6 +6,38 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ## CURRENT SQL TASK OWNERSHIP (supersedes older general checklist)
 
+### 16 Aralık 2026 — Tolga sorgularının canlı kontrolü ve backend devamı
+
+#### Manuel düzeltmeler sonrası backend tamamlaması
+
+- Son doğrulama: `NEXA_TEST_DB=1` ile 17/17 test başarılı, expectedFailure yok. Test verileri rollback edildi. Bu testler tarayıcı/full-stack veya gerçek AI model doğrulaması değildir.
+
+- Yakup `unassign_exam_from_applicant`, `delete_exam` ve `get_exam_by_id` değişikliklerini manuel yazdı. Atama kaldırma ve sınav silme sayaç testleri geçti; başka sınava ait atamaların korunması da test edildi. Önceki expectedFailure işareti kaldırıldı.
+- `get_exam_by_id` soru listesini döndürüyor. `ExamDetailResponse` / `ExamQuestionDetailResponse` yalnız admin/teknik sorumlu detay endpoint'inde kullanılıyor; aday solve modeli doğru cevap indeksini içermiyor. PATCH yanıtı da güncel soruları ve sayıyı döndürüyor.
+- `DatabasePool.transaction()` eklendi. Sınav oluşturma + sorular ve sınav güncelleme + soruları değiştirme aynı bağlantı/transaction içinde çalışıyor. SQL hatası enjekte eden test, başarısız oluşturmada sınav kaydının kalmadığını, başarısız güncellemede eski başlık ve soruların korunduğunu denetliyor.
+- Kalan frontend işleri Tolga'da: CV upload/download/OCR görünümü, mülakat durum güncellemeleri, kullanıcı hata/yükleniyor bildirimleri ve remote browser doğrulaması. Seed script hazırlanmıştır; kalıcı demo hesaplarını oluşturmak için backend dizininde `python -m app.db.seed_db` komutu ayrıca çalıştırılmalıdır.
+- Açık kararlar: yinelenen sınav atamasına izin politikası, gerçek OCR model runtime'ı ve Jitsi/LiveKit seçimi. Bu kararlar veya gerçek model testleri tamamlanmış sayılmamalıdır. Aşağıdaki manuel iş listesinde 1, 2, 4 ve transaction maddesi tamamlandı; 3 numaralı yinelenen atama politikası açıktır.
+
+- Oturum 4/5'teki 25 sorgu ve remote frontend hazırlığı incelendi. Artık toplam 44 sorgu yükleniyor ve PostgreSQL `prepare()` kontrolünden geçiyor. Önceki "Tolga'nın sorguları bekleniyor" notları tarihsel durumdur.
+- Canlı HTTP + PostgreSQL testleri aday CRUD/filtreleme/KVKK, sınav CRUD/soru değiştirme/atama/çözme/puanlama/tekrar gönderim, mülakat planlama/listeleme/statü ve seed idempotence akışlarına genişletildi. Test kayıtları rollback edilir; kalıcı demo kullanıcıları oluşturulmadı.
+- Sınav puanlamasında gerçek hata bulundu: JSONB soru ID'si metin, gönderilen cevap sözlüğündeki anahtar UUID idi; doğru cevaplar 0 puan alıyordu. Backend UUID karşılaştırması düzeltildi ve doğru cevapların 100 puan aldığı doğrulandı. Soru değişiminden sonra eski questionCount dönmesi de backend yeniden okumasıyla düzeltildi.
+- `GET /api/v1/ocr/download-cv/{applicant_id}` eklendi. Dosya upload dizini içinde olmalı; admin/teknik sorumlu veya adayın kendi kaydı erişebilir. Aynı sahiplik kontrolü OCR yükleme/sonuç uçlarına uygulandı. Gerçek PDF byte indirmesi ve yabancı aday için 403 test edildi.
+- `python -m app.db.seed_db` komutu eklendi. Yeni demo kullanıcı parolası terminalde gizli olarak sorulur veya `NEXA_SEED_PASSWORD` değişkeninden alınır. Mevcut hesaplar/parolalar korunur; işlem transaction içindedir. `admin@nexa.com`, `teknik@nexa.com`, `aday@nexa.com`, aday profili ve iki demo kriteri oluşturur. Script kalıcı veritabanında henüz çalıştırılmadı; idempotence rollback testinde doğrulandı.
+- Trigger ile kabul edilen aday için mevcut SQL'in ilk şifresi `Nexa2026!`; seed komutuyla seçilen parola bundan ayrıdır. Bu ortak ilk şifre yalnızca demo davranışıdır; gerçek kullanım için kişisel davet/şifre belirleme akışı gerekir. Trigger SQL'i değiştirilmedi.
+- Gerçek yapılandırılmış OCR motoru (`auto`) ile üretilen PDF denendi: metin başarıyla çıkarıldı fakat fallback kullanıldı. SGLang/Transformers görüntü OCR başarısı doğrulanmış değildir.
+- Eski `database/SQL_QUERIES_GUIDE.md` başına arşiv uyarısı eklendi. SQL dosyalarındaki sorgular değiştirilmedi.
+- Son test sonucu: 15 test çalıştı; 14 başarılı, sayaç tutarsızlığını belgeleyen 1 expectedFailure. Python sözdizimi, `pip check` ve `git diff --check` kontrolleri geçti. Bu sonuç tüm projenin hatasız olduğu anlamına gelmez; aşağıdaki SQL bulguları ve browser/model testleri açıktır.
+
+#### Sıradaki manuel SQL işleri / açık bulgular
+
+1. `unassign_exam_from_applicant`: tamamlanmış sınav kaldırıldığında assigned_exams_count 0 olurken completed_exams_count 1 kalıyor; canlı testte ölçüldü. Silinen satırların durumlarına göre iki sayacın da güncellenmesi gerekiyor. `test_completed_assignment_removal_updates_both_counters` bilinen hata olarak expectedFailure işaretlidir; SQL düzelince bu işaret kaldırılmalı.
+2. `delete_exam` yalnızca sınavı siliyor; CASCADE ile silinen atamaların aday sayaçları güncellenmiyor. Aynı sayaç tutarlılığı bu akışta da korunmalı.
+3. `assign_exam_to_applicant` ve şemada aynı sınav/adaya yinelenen atama engeli yok. Aynı atamanın iki kez yapılmasına izin verilip verilmeyeceği netleştirilmeli; tek atama isteniyorsa manuel SQL/unique kısıtı gerekir.
+4. `get_exam_by_id` henüz questions döndürmüyor. Bu sorguya sıralı JSONB soru listesi (id, question_text, options, correct_option_index, points, sort_order) eklendikten sonra backend'e yalnız yetkili detay yanıtı eklenmeli. `ExamResponse` global olarak doğru cevapları içerecek şekilde genişletilmemeli; aday solve yanıtı bu modeli de kullanıyor. Ayrı admin/evaluator detay modeli kullanılmalı.
+5. Sınav oluşturma/soru güncelleme servisleri birden fazla SQL çağrısını henüz tek transaction içinde yapmıyor; sonraki backend sağlamlaştırma adımı budur.
+
+Tolga'nın frontend CV yükleme/indirme/OCR arayüzü, mülakat durum butonları, mutation hata geri bildirimi ve ortak browser testleri hâlâ bekliyor. Jitsi/LiveKit kararı henüz verilmediği için video servis hesabı veya token endpoint'i oluşturulmadı.
+
 ### Verification and handoff - 8 December 2026
 
 #### Follow-up: database password corrected, integration checks passed

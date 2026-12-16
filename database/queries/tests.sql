@@ -72,17 +72,35 @@ INSERT INTO exam_questions (
 -- Parametreler: $1=exam_id
 -- name: get_exam_by_id
 
-SELECT 
-    id,
-    title,
-    type,
-    description,
-    duration_minutes,
-    question_count,
-    passing_score,
-    created_at
-FROM exams
-WHERE id = $1;
+SELECT
+    e.id,
+    e.title,
+    e.type,
+    e.description,
+    e.duration_minutes,
+    e.question_count,
+    e.passing_score,
+    e.created_at,
+    COALESCE(
+        (
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', q.id,
+                    'question_text', q.question_text,
+                    'options', q.options,
+                    'correct_option_index', q.correct_option_index,
+                    'points', q.points,
+                    'sort_order', q.sort_order
+                )
+                ORDER BY q.sort_order, q.id
+            )
+            FROM exam_questions AS q
+            WHERE q.exam_id = e.id
+        ),
+        '[]'::jsonb
+    ) AS questions
+FROM exams AS e
+WHERE e.id = $1;
 
 -- Parametreler: $1=exam_id, $2=title, $3=type, $4=description, $5=duration_minutes, $6=passing_score
 -- name: update_exam
@@ -139,9 +157,36 @@ WITH deleted AS (
 -- Parametreler: $1=exam_id
 -- name: delete_exam
 
+WITH assignment_counts AS (
+    SELECT
+        applicant_id,
+        COUNT(*)::int AS assigned_count,
+        COUNT(*) FILTER (
+            WHERE status = 'TAMAMLANDI'
+        )::int AS completed_count
+    FROM exam_assignments
+    WHERE exam_id = $1
+    GROUP BY applicant_id
+),
+updated_applicants AS (
+    UPDATE applicants AS a
+    SET
+        assigned_exams_count = GREATEST(
+            a.assigned_exams_count - c.assigned_count,
+            0
+        ),
+        completed_exams_count = GREATEST(
+            a.completed_exams_count - c.completed_count,
+            0
+        ),
+        updated_at = CURRENT_TIMESTAMP
+    FROM assignment_counts AS c
+    WHERE a.id = c.applicant_id
+)
 DELETE FROM exams
-WHERE id=$1
+WHERE id = $1
 RETURNING id;
+
 
 -- Parametreler: $1=exam_id, $2=applicant_id
 -- name: assign_exam_to_applicant
@@ -196,11 +241,26 @@ ORDER BY ea.assigned_at DESC;
 WITH deleted AS (
     DELETE FROM exam_assignments
     WHERE exam_id = $1 AND applicant_id = $2
-    RETURNING id
+    RETURNING id, status
 ),
 updated_applicant AS (
     UPDATE applicants
-    SET assigned_exams_count = GREATEST(assigned_exams_count - 1, 0)
+    SET
+     assigned_exams_count = GREATEST(
+        assigned_exams_count - (
+            SELECT COUNT(*)::int
+            FROM deleted
+        ),
+        0
+    ),
+    completed_exams_count = GREATEST(
+        completed_exams_count - (
+            SELECT COUNT(*)::int
+            FROM deleted
+            WHERE status = 'TAMAMLANDI'
+        ),
+        0
+    )
     WHERE id = $2 AND EXISTS (SELECT 1 FROM deleted)
 )
 SELECT id FROM deleted;

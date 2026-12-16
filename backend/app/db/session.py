@@ -1,5 +1,6 @@
 import json
 import logging
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 import asyncpg
 from app.core.config import settings
@@ -57,6 +58,15 @@ class DatabasePool:
         async with self.pool.acquire() as conn:
             records = await conn.fetch(query, *args)
             return [dict(record) for record in records]
+
+    @asynccontextmanager
+    async def transaction(self):
+        """Keep related statements on one connection and roll back on failure."""
+        if not self.pool:
+            raise RuntimeError("Database pool is not connected.")
+        async with self.pool.acquire() as connection:
+            async with connection.transaction():
+                yield connection
 
     async def fetch_one(self, query: str, *args: Any) -> Optional[Dict[str, Any]]:
         """Executes a raw SQL DQL query and returns a single matching record as a dictionary."""

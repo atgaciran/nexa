@@ -138,6 +138,10 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['ocrResult']['pageCount'], 1)
                 self.assertIn('Python', result['ocrResult']['rawText'])
                 self.assertTrue(os.path.isfile(result['filePath']))
+                download = await self.client.get(f'/api/v1/ocr/download-cv/{self.applicant_id}', headers=self.headers())
+                self.assertEqual(download.status_code, 200)
+                self.assertEqual(download.content, content)
+                await self.request('GET', f'/ocr/download-cv/{self.applicant_id}', role='ADAY', expected=403)
                 await self.conn.execute('UPDATE resumes_ocr SET created_at=created_at - interval \'1 day\' WHERE id=$1', result['ocrResult']['id'])
                 newer = await self.request('POST', f'/ocr/upload-cv/{self.applicant_id}', files={'file': ('resume.pdf', content, 'application/pdf')})
                 latest = await self.request('GET', f'/ocr/results/{self.applicant_id}')
@@ -146,14 +150,26 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
                 await self.request('POST', f'/ocr/upload-cv/{self.applicant_id}', expected=415, files={'file': ('bad.txt', b'test', 'text/plain')})
         await self.request('GET', f'/ocr/results/{uuid4()}', expected=404)
 
+    async def test_seed_is_idempotent(self):
+        from app.db import seed_db
+        users = tuple((role, f'seed-{uuid4().hex}@example.com', role) for role in ('ADMIN', 'TEKNIK_SORUMLU', 'ADAY'))
+        with patch.object(seed_db, 'DEMO_USERS', users):
+            first = await seed_db.seed(self.conn, 'SeedTest2026!')
+            second = await seed_db.seed(self.conn, 'Different2026!')
+            self.assertEqual(first['users'], 3)
+            self.assertEqual(second, {'users': 0, 'applicants': 0, 'criteria': 0})
+            record = await self.conn.fetchrow(sql_registry.get('get_user_by_email'), users[0][1])
+            from app.core.security import verify_password
+            self.assertTrue(verify_password('SeedTest2026!', record['password_hash']))
+
     async def test_prepare_owned_queries_and_trigger(self):
         names = []
         from pathlib import Path
         import re
-        for filename in ('auth.sql', 'ocr.sql', 'evaluations.sql'):
+        for filename in ('auth.sql', 'ocr.sql', 'evaluations.sql', 'applicants.sql', 'tests.sql', 'interviews.sql'):
             content = (Path(__file__).resolve().parents[2] / 'database' / 'queries' / filename).read_text(encoding='utf-8')
             names.extend(re.findall(r'^--\s*name:\s*(\w+)\s*$', content, re.MULTILINE))
-        self.assertEqual(len(names), 19)
+        self.assertEqual(len(names), 44)
         for name in names:
             await self.conn.prepare(sql_registry.get(name))
         await self.conn.execute("UPDATE applicants SET status='KABUL_EDILDI' WHERE id=$1", self.applicant_id)
@@ -161,3 +177,133 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.conn.fetchval('SELECT count(*) FROM users WHERE email=$1', email), 1)
         await self.conn.execute("UPDATE applicants SET status='KABUL_EDILDI' WHERE id=$1", self.applicant_id)
         self.assertEqual(await self.conn.fetchval('SELECT count(*) FROM users WHERE email=$1', email), 1)
+
+    async def candidate_fixture(self):
+        return await self.request('POST', '/applicants/', expected=201, json={
+            'firstName': 'Candidate', 'lastName': 'Test', 'email': self.users['ADAY']['email'],
+            'phone': '5551234567', 'appliedPosition': 'Backend',
+        })
+
+    async def test_applicant_crud_filters_consent(self):
+        applicant = await self.candidate_fixture()
+        key = applicant['id']
+        found = await self.request('GET', '/applicants/', params={'search': applicant['email'], 'status': 'YENI_BASVURU', 'position': 'Backend'})
+        self.assertEqual([item['id'] for item in found], [key])
+        await self.request('PATCH', f'/applicants/{key}', json={'address': 'Istanbul'})
+        await self.request('PATCH', f'/applicants/{key}/notes', json={'preInterviewNotes': 'Test notes'})
+        await self.request('POST', f'/applicants/{key}/kvkk', role='ADAY')
+        own = await self.request('GET', '/my-status', role='ADAY')
+        self.assertTrue(own['kvkkApproved'])
+        await self.request('GET', f'/applicants/{key}')
+        await self.request('PATCH', f'/applicants/{key}/status', json={'status': 'ON_GORUSME'})
+        await self.request('DELETE', f'/applicants/{key}', expected=204)
+        await self.request('GET', f'/applicants/{key}', expected=404)
+
+    async def test_exam_assignment_solving_and_scoring(self):
+        applicant = await self.candidate_fixture()
+        question = {'questionText': '2+2?', 'options': ['3', '4'], 'correctOptionIndex': 1, 'points': 10}
+        exam = await self.request('POST', '/exams/', expected=201, json={'title': 'Integration exam', 'type': 'TEKNIK', 'questions': [question]})
+        key = exam['id']
+        await self.request('GET', '/exams/')
+        detail = await self.request('GET', f'/exams/{key}')
+        self.assertEqual(detail['questions'][0]['correctOptionIndex'], 1)
+        await self.request('GET', f'/exams/{key}', role='TEKNIK_SORUMLU')
+        await self.request('GET', f'/exams/{key}', role='ADAY', expected=403)
+        changed = await self.request('PATCH', f'/exams/{key}', json={'questions': [question, question]})
+        self.assertEqual(changed['questionCount'], 2)
+        self.assertEqual(len(changed['questions']), 2)
+        assignment = await self.request('POST', '/exams/assign', expected=201, json={'examId': key, 'applicantId': applicant['id']})
+        await self.request('GET', '/exams/assignments')
+        await self.request('GET', '/my-exams', role='ADAY')
+        solved = await self.request('GET', f'/my-exams/{assignment["id"]}/solve', role='ADAY')
+        self.assertEqual(len(solved['questions']), 2)
+        self.assertTrue(all('correctOptionIndex' not in item for item in solved['questions']))
+        answers = {item['id']: 1 for item in solved['questions']}
+        submitted = await self.request('POST', f'/my-exams/{assignment["id"]}/submit', role='ADAY', json={'answers': answers})
+        self.assertEqual(submitted['score'], 100)
+        await self.request('POST', f'/my-exams/{assignment["id"]}/submit', role='ADAY', expected=409, json={'answers': answers})
+        await self.request('DELETE', f'/exams/{key}/assignments/{applicant["id"]}', expected=204)
+        await self.request('DELETE', f'/exams/{key}', expected=204)
+
+    async def test_interviews_schedule_filter_and_status(self):
+        applicant = await self.candidate_fixture()
+        meeting = await self.request('POST', '/interviews/', expected=201, role='TEKNIK_SORUMLU', json={
+            'applicantId': applicant['id'], 'scheduledDate': '2027-01-15', 'scheduledTime': '10:30:00',
+            'meetingLink': 'https://example.com/integration-room',
+        })
+        await self.request('GET', '/interviews/')
+        own = await self.request('GET', '/my-meetings', role='ADAY')
+        self.assertEqual([item['id'] for item in own], [meeting['id']])
+        updated = await self.request('PATCH', f'/interviews/{meeting["id"]}/status', json={'status': 'TAMAMLANDI', 'notes': 'Done'})
+        self.assertEqual(updated['status'], 'TAMAMLANDI')
+
+    async def test_completed_assignment_removal_updates_both_counters(self):
+        """Completed assignment removal must decrement both applicant counters."""
+        await self.test_exam_assignment_solving_and_scoring()
+        row = await self.conn.fetchrow(
+            'SELECT assigned_exams_count,completed_exams_count FROM applicants WHERE email=$1',
+            self.users['ADAY']['email'],
+        )
+        self.assertEqual(tuple(row), (0, 0))
+
+    async def test_delete_exam_updates_counters_and_preserves_other_exams(self):
+        applicant = await self.candidate_fixture()
+        question = {'questionText': '2+2?', 'options': ['3', '4'], 'correctOptionIndex': 1}
+        exams = []
+        for title in ('Delete this exam', 'Keep this exam'):
+            exams.append(await self.request('POST', '/exams/', expected=201, json={
+                'title': title, 'type': 'TEKNIK', 'questions': [question],
+            }))
+        assignments = []
+        for exam in exams:
+            assignments.append(await self.request('POST', '/exams/assign', expected=201, json={
+                'examId': exam['id'], 'applicantId': applicant['id'],
+            }))
+        await self.request('POST', '/exams/assign', expected=201, json={
+            'examId': exams[0]['id'], 'applicantId': str(self.applicant_id),
+        })
+        solved = await self.request('GET', f'/my-exams/{assignments[0]["id"]}/solve', role='ADAY')
+        await self.request('POST', f'/my-exams/{assignments[0]["id"]}/submit', role='ADAY', json={
+            'answers': {solved['questions'][0]['id']: 1},
+        })
+        await self.request('DELETE', f'/exams/{exams[0]["id"]}', expected=204)
+        for applicant_id, expected in ((applicant['id'], (1, 0)), (self.applicant_id, (0, 0))):
+            counts = await self.conn.fetchrow(
+                'SELECT assigned_exams_count,completed_exams_count FROM applicants WHERE id=$1',
+                applicant_id,
+            )
+            self.assertEqual(tuple(counts), expected)
+        remaining = await self.request('GET', '/my-exams', role='ADAY')
+        self.assertEqual([item['examId'] for item in remaining], [exams[1]['id']])
+        deleted_questions = await self.conn.fetchval('SELECT count(*) FROM exam_questions WHERE exam_id=$1', exams[0]['id'])
+        self.assertEqual(deleted_questions, 0)
+        await self.request('DELETE', f'/exams/{exams[0]["id"]}', expected=404)
+
+    async def test_exam_writes_roll_back_when_questions_fail(self):
+        import asyncpg
+        original_get = sql_registry.get
+        title = f'Rollback-{uuid4().hex}'
+        question = {'questionText': 'Test', 'options': ['A', 'B'], 'correctOptionIndex': 0}
+
+        def fail_query(query_name):
+            if query_name == 'insert_question':
+                return 'SELECT $1::uuid, $2::text, $3::jsonb, $4::int, $5::int, $6::int, 1 / 0'
+            if query_name == 'replace_exam_questions':
+                return 'SELECT $1::uuid, $2::jsonb, 1 / 0'
+            return original_get(query_name)
+
+        with patch.object(sql_registry, 'get', side_effect=fail_query):
+            with self.assertRaises(asyncpg.DivisionByZeroError):
+                await self.request('POST', '/exams/', expected=201, json={
+                    'title': title, 'type': 'TEKNIK', 'questions': [question],
+                })
+        self.assertEqual(await self.conn.fetchval('SELECT count(*) FROM exams WHERE title=$1', title), 0)
+        exam = await self.request('POST', '/exams/', expected=201, json={
+            'title': title, 'type': 'TEKNIK', 'questions': [question],
+        })
+        with patch.object(sql_registry, 'get', side_effect=fail_query):
+            with self.assertRaises(asyncpg.DivisionByZeroError):
+                await self.request('PATCH', f'/exams/{exam["id"]}', json={'title': 'Must roll back', 'questions': []})
+        detail = await self.request('GET', f'/exams/{exam["id"]}')
+        self.assertEqual(detail['title'], title)
+        self.assertEqual(len(detail['questions']), 1)

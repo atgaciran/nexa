@@ -1,4 +1,6 @@
 # NEXA HR Management System - Raw SQL Specification & Guide
+> **ARŞİV / ESKİ TASLAK:** Bu dosyadaki SERIAL kimlikler, enum değerleri ve sorgu adları güncel uygulamayla uyumlu değildir. Güncel kaynaklar: `database/schema/01_init_schema.sql`, `database/queries/*.sql`, `backend/app/services/` ve `backend/app/schemas/`. Yeni sorguları bu eski örneklerden kopyalamayın.
+
 **For Yakup Karataş (Backend, AI Integration, & Structural SQL) & Tolga Seymen (Frontend, UI/UX, & Interface-Driven SQL)**
 
 ---
