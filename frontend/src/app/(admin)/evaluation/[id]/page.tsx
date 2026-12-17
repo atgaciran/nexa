@@ -17,7 +17,6 @@ function EvaluationDetailContent({ params }: { params: Promise<{ id: string }> }
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(item?.title || "");
   const [category, setCategory] = useState<"TEKNIK" | "GENEL" | "ILETISIM">(item?.category || "TEKNIK");
-  const [maxScore, setMaxScore] = useState(item?.maxScore || 25);
   const [description, setDescription] = useState(item?.description || "");
 
   if (!item) {
@@ -37,7 +36,6 @@ function EvaluationDetailContent({ params }: { params: Promise<{ id: string }> }
   const handleStartEdit = () => {
     setTitle(item.title);
     setCategory(item.category);
-    setMaxScore(item.maxScore);
     setDescription(item.description);
     setIsEditing(true);
   };
@@ -48,7 +46,7 @@ function EvaluationDetailContent({ params }: { params: Promise<{ id: string }> }
     updateCriteria(item.id, {
       title: title.trim(),
       category,
-      maxScore: Number(maxScore),
+      maxScore: 5,
       description: description.trim(),
     });
     setIsEditing(false);
@@ -111,32 +109,17 @@ function EvaluationDetailContent({ params }: { params: Promise<{ id: string }> }
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-black mb-1">Tür *</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as "TEKNIK" | "GENEL" | "ILETISIM")}
-                className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded outline-none focus:border-ui-primary"
-              >
-                <option value="TEKNIK">Teknik</option>
-                <option value="GENEL">Mülakat</option>
-                <option value="ILETISIM">İletişim</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-black mb-1">Maksimum Puan *</label>
-              <input
-                type="number"
-                min={5}
-                max={100}
-                required
-                value={maxScore}
-                onChange={(e) => setMaxScore(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded outline-none focus:border-ui-primary"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-bold text-black mb-1">Tür *</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as "TEKNIK" | "GENEL" | "ILETISIM")}
+              className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded outline-none focus:border-ui-primary"
+            >
+              <option value="TEKNIK">Teknik</option>
+              <option value="GENEL">Mülakat</option>
+              <option value="ILETISIM">İletişim</option>
+            </select>
           </div>
 
           <div>
@@ -173,10 +156,7 @@ function EvaluationDetailContent({ params }: { params: Promise<{ id: string }> }
                   Tür: <b className="text-black">{categoryLabel}</b>
                 </span>
                 <span>
-                  Maksimum Puan: <b className="text-ui-primary">{item.maxScore} Puan</b>
-                </span>
-                <span>
-                  Kriter ID: <b className="text-black">{item.id}</b>
+                  Ölçek: <b className="text-ui-primary">1 – 5 Puan</b>
                 </span>
               </div>
             </div>

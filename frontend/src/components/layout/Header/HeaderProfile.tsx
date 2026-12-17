@@ -4,11 +4,10 @@ import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { Role } from "@/types";
 
 export default function HeaderProfile() {
   const router = useRouter();
-  const { currentUser, currentRole, logout } = useAuth();
+  const { currentUser, logout } = useAuth();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -28,36 +27,7 @@ export default function HeaderProfile() {
     router.push("/");
   };
 
-  const getRoleBadge = (role: Role) => {
-    switch (role) {
-      case "ADMIN":
-        return {
-          icon: "👑",
-          label: "Admin",
-          badgeClass: "bg-purple-100 text-purple-800 border-purple-200",
-        };
-      case "TEKNIK_SORUMLU":
-        return {
-          icon: "💻",
-          label: "Teknik Sorumlu",
-          badgeClass: "bg-blue-100 text-blue-800 border-blue-200",
-        };
-      case "ADAY":
-        return {
-          icon: "👤",
-          label: "Aday",
-          badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
-        };
-      default:
-        return {
-          icon: "👤",
-          label: "Kullanıcı",
-          badgeClass: "bg-gray-100 text-gray-800 border-gray-200",
-        };
-    }
-  };
-
-  const roleMeta = getRoleBadge(currentRole);
+  const initial = (currentUser.name || currentUser.email || "U").charAt(0).toUpperCase();
 
   return (
     <div className="relative flex items-center gap-3 select-none" ref={dropdownRef}>
@@ -70,17 +40,10 @@ export default function HeaderProfile() {
         aria-expanded={isDropdownOpen}
       >
         {/* Kullanıcı Metin Bilgileri */}
-        <div className="flex flex-col items-end hidden md:flex text-right">
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-sm text-gray-900 group-hover:text-[#0d428c] transition-colors leading-tight">
-              {currentUser.name}
-            </span>
-            <span
-              className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${roleMeta.badgeClass}`}
-            >
-              {roleMeta.icon} {roleMeta.label}
-            </span>
-          </div>
+        <div className="hidden md:flex flex-col items-end text-right">
+          <span className="font-semibold text-sm text-gray-900 group-hover:text-[#0d428c] transition-colors leading-tight">
+            {currentUser.name || "Hesabım"}
+          </span>
           <span className="text-[11px] text-gray-400 group-hover:text-gray-600 transition-colors leading-tight mt-0.5">
             {currentUser.email}
           </span>
@@ -89,7 +52,7 @@ export default function HeaderProfile() {
         {/* Profil Avatar İkonu */}
         <div className="relative">
           <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#0d428c] to-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-xs border-2 border-white ring-1 ring-gray-200 group-hover:ring-[#0d428c] group-hover:scale-105 transition-all">
-            {currentUser.name.charAt(0).toUpperCase()}
+            {initial}
           </div>
           {/* Çevrimiçi aktif gösterge */}
           <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
@@ -114,17 +77,12 @@ export default function HeaderProfile() {
           {/* Kullanıcı Başlık Kartı */}
           <div className="p-3 border-b border-gray-100">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0d428c] to-blue-600 text-white flex items-center justify-center font-bold text-base shadow-xs">
-                {currentUser.name.charAt(0).toUpperCase()}
+              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0d428c] to-blue-600 text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
+                {initial}
               </div>
               <div className="overflow-hidden">
-                <p className="text-sm font-bold text-gray-900 truncate">{currentUser.name}</p>
+                <p className="text-sm font-bold text-gray-900 truncate">{currentUser.name || "Hesabım"}</p>
                 <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
-                <span
-                  className={`inline-block mt-1 text-[10px] px-1.5 py-0.2 rounded border font-semibold ${roleMeta.badgeClass}`}
-                >
-                  {roleMeta.icon} {roleMeta.label}
-                </span>
               </div>
             </div>
           </div>

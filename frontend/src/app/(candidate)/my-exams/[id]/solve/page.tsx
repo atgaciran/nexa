@@ -3,55 +3,16 @@
 import React, { useEffect, useState, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/buttons/Button";
-import { api, isRemoteApiEnabled } from "@/lib/api";
+import { CardSkeleton } from "@/components/ui/Skeleton";
+import { api } from "@/lib/api";
 
-const sampleQuestions = [
-  {
-    id: "1",
-    text: "İlişkisel veritabanlarında (RDBMS) birincil anahtar (Primary Key) ile ilgili hangisi doğrudur?",
-    options: [
-      "Tekil (unique) olmalıdır ve NULL değer alamaz.",
-      "Tabloda birden çok birincil anahtar bulunabilir.",
-      "Sadece metin (VARCHAR) tipinde sütunlara uygulanabilir.",
-      "Foreign Key kısıtlaması olan tablolarda kullanılamaz.",
-    ],
-    correctOption: 0,
-  },
-  {
-    id: "2",
-    text: "Next.js Route Group yapısında klasör isimleri parantez içine yazıldığında (ör: (admin)) ne olur?",
-    options: [
-      "URL linkine klasör adı dahil edilmez, rota yolunu temiz tutar.",
-      "Sayfa derlenmez ve hata verir.",
-      "Sadece sunucu tarafında çalışır.",
-      "Klasör içindeki tüm dosyalar public klasörüne kopyalanır.",
-    ],
-    correctOption: 0,
-  },
-  {
-    id: "3",
-    text: "Büyük veri setlerinde sorgu performansını artırmak için öncelikle hangisi yapılmalıdır?",
-    options: [
-      "Sık filtrelenen ve JOIN yapılan sütunlara indeks (Index) eklenmeli.",
-      "Tüm veritabanı logları silinmeli.",
-      "Foreign key kontrolleri tamamen kapatılmalı.",
-      "Tablo sütunları silinmeli.",
-    ],
-    correctOption: 0,
-  },
-  {
-    id: "4",
-    text: "Bir yazılım geliştirme sürecinde ekip içi iletişim ve kod kalitesi için hangisi en uygundur?",
-    options: [
-      "Kod gözden geçirme (Code Review) ve açık teknik iletişim süreçlerini benimsemek.",
-      "Hataları gizlemek ve dokümantasyon tutmamak.",
-      "Herhangi bir sürüm kontrol sistemi (Git) kullanmamak.",
-      "Sadece tek başına çalışmak.",
-    ],
-    correctOption: 0,
-  },
-];
+interface SolveQuestion {
+  id: string;
+  text: string;
+  options: string[];
+}
 
 function CandidateSolveExamContent({
   params,
@@ -60,18 +21,19 @@ function CandidateSolveExamContent({
 }) {
   const resolvedParams = use(params);
   const router = useRouter();
-  const { examAssignments, completeExam } = useAuth();
+  const toast = useToast();
+  const { examAssignments, completeExam, isHydrating } = useAuth();
 
   const assignment = examAssignments.find((a) => a.id === resolvedParams.id);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [isSaved, setIsSaved] = useState(false);
-  const [remoteQuestions, setRemoteQuestions] = useState<typeof sampleQuestions | null>(null);
+  const [remoteQuestions, setRemoteQuestions] = useState<SolveQuestion[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isRemoteApiEnabled || !assignment) return;
+    if (!assignment) return;
     let cancelled = false;
     setLoadError(null);
     void api.getExamForSolving(assignment.id)
@@ -81,7 +43,6 @@ function CandidateSolveExamContent({
           id: question.id,
           text: question.questionText,
           options: question.options,
-          correctOption: -1,
         })));
       })
       .catch((error) => {
@@ -92,6 +53,15 @@ function CandidateSolveExamContent({
       cancelled = true;
     };
   }, [assignment]);
+
+  if (isHydrating && !assignment) {
+    return (
+      <div className="max-w-3xl mx-auto mt-8 px-4 space-y-4">
+        <CardSkeleton lines={2} />
+        <CardSkeleton lines={4} />
+      </div>
+    );
+  }
 
   if (!assignment) {
     return (
@@ -104,7 +74,7 @@ function CandidateSolveExamContent({
     );
   }
 
-  if (isRemoteApiEnabled && loadError) {
+  if (loadError) {
     return (
       <div className="p-8 text-center bg-white rounded shadow max-w-xl mx-auto mt-8 space-y-3">
         <h2 className="text-lg font-bold text-red-700">Sınav yüklenemedi</h2>
@@ -116,15 +86,16 @@ function CandidateSolveExamContent({
     );
   }
 
-  if (isRemoteApiEnabled && remoteQuestions === null) {
+  if (remoteQuestions === null) {
     return (
-      <div className="p-8 text-center bg-white rounded shadow max-w-xl mx-auto mt-8 text-sm text-gray-600">
-        Sınav soruları yükleniyor...
+      <div className="max-w-3xl mx-auto mt-8 px-4 space-y-4">
+        <CardSkeleton lines={2} />
+        <CardSkeleton lines={4} />
       </div>
     );
   }
 
-  const questions = isRemoteApiEnabled ? (remoteQuestions ?? []) : sampleQuestions;
+  const questions = remoteQuestions;
   const totalQuestions = questions.length;
   const currentQ = questions[currentPage - 1];
 
@@ -147,26 +118,14 @@ function CandidateSolveExamContent({
   };
 
   const handleSave = async () => {
-    if (isRemoteApiEnabled) {
-      try {
-        const result = await api.submitExam(assignment.id, answers);
-        completeExam(assignment.id, result.score ?? 0);
-        setIsSaved(true);
-      } catch (error) {
-        console.error(error);
-      }
-      return;
+    try {
+      const result = await api.submitExam(assignment.id, answers);
+      completeExam(assignment.id, result.score ?? 0);
+      toast.success("Sınav cevaplarınız kaydedildi ve puanlandı.");
+      setIsSaved(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sınav gönderilemedi.");
     }
-    let correctCount = 0;
-    questions.forEach((q) => {
-      if (answers[String(q.id)] === q.correctOption) {
-        correctCount++;
-      }
-    });
-
-    const score = Math.round((correctCount / totalQuestions) * 100);
-    completeExam(assignment.id, score);
-    setIsSaved(true);
   };
 
   return (

@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import NexaBrand from "@/components/common/NexaBrand";
 import { useAuth } from "@/context/AuthContext";
-import { isRemoteApiEnabled } from "@/lib/api";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -25,18 +24,20 @@ export default function LoginForm() {
     setErrorMessage("");
     setIsLoading(true);
 
-    const result = await login(identifier, password);
+    try {
+      const result = await login(identifier, password);
 
-    if (result.success && result.targetPath) {
-      router.push(result.targetPath);
-    } else {
+      if (result.success && result.targetPath) {
+        setPassword("");
+        router.push(result.targetPath);
+      } else {
+        setErrorMessage(
+          result.error ||
+            "E-posta veya şifre hatalı. Lütfen bilgilerinizi kontrol edip tekrar deneyin."
+        );
+      }
+    } finally {
       setIsLoading(false);
-      setErrorMessage(
-        result.error ||
-          (isRemoteApiEnabled
-            ? "E-posta veya şifre hatalı. Lütfen bilgilerinizi kontrol edip tekrar deneyin."
-            : "Kullanıcı adı veya şifre hatalı. Lütfen geçerli bir hesap giriniz (Örn: tolga@nexa.com, yakup@nexa.com, zeynep.kaya@example.com).")
-      );
     }
   };
 
@@ -173,26 +174,6 @@ export default function LoginForm() {
             </button>
           </div>
         </form>
-
-        {/* Bilgilendirme Notu (Yalnızca Mock Modda Gösterilir) */}
-        {!isRemoteApiEnabled && (
-          <div className="mt-6 pt-5 border-t border-slate-200/80 text-center">
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Rol bazlı giriş için e-posta veya rol adı kullanabilirsiniz:
-            </p>
-            <div className="mt-2 flex flex-wrap justify-center gap-1.5 text-[10px] text-slate-600 font-medium">
-              <span className="bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-md">
-                👑 Admin: tolga@nexa.com
-              </span>
-              <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md">
-                💻 Teknik: yakup@nexa.com
-              </span>
-              <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md">
-                👤 Aday: zeynep.kaya@example.com
-              </span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

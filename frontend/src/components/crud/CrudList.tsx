@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import { exportToCSV } from "@/utils/export";
+import { useAuth } from "@/context/AuthContext";
+import { TableSkeletonRows } from "@/components/ui/Skeleton";
 
 export type Column<T> = {
   key: keyof T | string;
@@ -35,6 +37,7 @@ export type CrudListProps<T extends Record<string, any>> = {
   hideExportBar?: boolean;
   striped?: boolean;
   actionsWidth?: string;
+  isLoading?: boolean;
 };
 
 export default function CrudList<T extends Record<string, any>>({
@@ -50,7 +53,10 @@ export default function CrudList<T extends Record<string, any>>({
   hideExportBar = true,
   striped = true,
   actionsWidth = "w-[180px]",
+  isLoading,
 }: CrudListProps<T>) {
+  const { isHydrating } = useAuth();
+  const loading = isLoading ?? isHydrating;
   const [internalFilters, setInternalFilters] = useState<Record<string, string>>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(10);
@@ -209,7 +215,12 @@ export default function CrudList<T extends Record<string, any>>({
             </tr>
           </thead>
           <tbody>
-            {paginatedData.length > 0 ? (
+            {loading ? (
+              <TableSkeletonRows
+                columns={columns.length + (renderActions ? 1 : 0)}
+                rows={5}
+              />
+            ) : paginatedData.length > 0 ? (
               paginatedData.map((item, idx) => (
                 <tr
                   key={(item as any).id || idx}

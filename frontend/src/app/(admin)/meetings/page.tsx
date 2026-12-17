@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import CrudHeader from "@/components/crud/CrudHeader";
 import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
 import CrudList from "@/components/crud/CrudList";
@@ -9,7 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { exportToCsv } from "@/utils/export";
 
 export default function AdminMeetingsPage() {
-  const { interviews, applicants, scheduleInterview, currentUser } = useAuth();
+  const { interviews, applicants, scheduleInterview, updateInterviewStatus, currentUser } = useAuth();
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
 
@@ -17,6 +18,12 @@ export default function AdminMeetingsPage() {
   const [date, setDate] = useState("2026-03-10");
   const [time, setTime] = useState("14:00");
   const [notes, setNotes] = useState("Teknik mimari ve canlı mülakat görüşmesi.");
+
+  useEffect(() => {
+    if (!applicantId && applicants.length > 0) {
+      setApplicantId(applicants[0].id);
+    }
+  }, [applicants, applicantId]);
 
   const handleExport = () => {
     exportToCsv("Toplantilar_Listesi", interviews);
@@ -43,11 +50,9 @@ export default function AdminMeetingsPage() {
     });
 
     setIsScheduleOpen(false);
-    alert("Toplantı başarıyla planlandı!");
   };
 
   const columns = [
-    { key: "id", label: "ID" },
     { key: "applicantName", label: "Aday Adı & Soyadı" },
     { key: "applicantEmail", label: "E-Posta" },
     { key: "interviewerName", label: "Mülakatçı" },
@@ -95,16 +100,64 @@ export default function AdminMeetingsPage() {
         filters={filters}
         setFilters={setFilters}
         filterConfig={filterConfig}
-        renderActions={(row) => (
-          <a
-            href={row.meetingLink}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-block text-center w-full py-1 px-2.5 bg-white hover:bg-blue-50 text-ui-primary border border-ui-outline-border rounded text-[11px] font-medium transition-colors"
-          >
-            Görüşmeye Katıl ↗
-          </a>
-        )}
+        actionsWidth="w-[260px]"
+        renderActions={(row) => {
+          const isJoinable = row.status === "PLANLANDI";
+          return (
+            <div className="flex items-center justify-center gap-1.5">
+              {isJoinable ? (
+                <Link
+                  href={`/room/${row.id}`}
+                  className="flex-1 text-center py-1 px-2.5 bg-white hover:bg-blue-50 text-ui-primary border border-ui-outline-border rounded text-[11px] font-medium transition-colors whitespace-nowrap"
+                >
+                  Görüşmeye Katıl
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title={
+                    row.status === "TAMAMLANDI"
+                      ? "Tamamlanan görüşmeye tekrar girilemez"
+                      : "İptal edilen görüşmeye girilemez"
+                  }
+                  className="flex-1 text-center py-1 px-2.5 bg-gray-100 text-gray-400 border border-gray-200 rounded text-[11px] font-medium cursor-not-allowed whitespace-nowrap"
+                >
+                  Görüşmeye Katıl
+                </button>
+              )}
+              <Link
+                href={`/meetings/${row.id}`}
+                title="Toplantı Detayları ve Notlar"
+                className="py-1 px-2.5 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 rounded text-[11px] font-medium transition-colors whitespace-nowrap"
+              >
+                Detay
+              </Link>
+              {isJoinable && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => updateInterviewStatus(row.id, "TAMAMLANDI")}
+                    title="Görüşmeyi Tamamlandı Olarak İşaretle"
+                    aria-label="Görüşmeyi Tamamla"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    ✓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateInterviewStatus(row.id, "IPTAL")}
+                    title="Görüşmeyi İptal Et"
+                    aria-label="Görüşmeyi İptal Et"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        }}
       />
 
       {/* Planlama Modalı */}

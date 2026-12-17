@@ -3,6 +3,7 @@
 import React, { useState, Suspense } from "react";
 import Header from "./Header/Header";
 import Sidebar from "./Sidebar/Sidebar";
+import { KvkkConsentGate } from "@/components/candidate/KvkkModal";
 import { Role } from "@/types";
 
 type Props = {
@@ -28,6 +29,7 @@ export default function ClientLayout({ children, role }: Props) {
           </div>
         </main>
       </div>
+      <KvkkConsentGate />
     </div>
   );
 }

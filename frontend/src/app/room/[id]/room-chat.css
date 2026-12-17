@@ -1,0 +1,116 @@
+/* LiveKit Varsayılan Koyu Gri Arkaplan + Düz Turkuaz & Beyaz/Gri Sohbet Baloncukları */
+.nexa-livekit-room .lk-chat {
+  background-color: var(--lk-bg2);
+  color: var(--lk-fg);
+  border-left: 1px solid var(--lk-border-color);
+}
+
+.nexa-livekit-room .lk-chat-header {
+  background-color: var(--lk-bg2);
+  color: var(--lk-fg);
+  border-bottom: 1px solid var(--lk-border-color);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.nexa-livekit-room .lk-chat-messages {
+  padding: 0.85rem;
+  gap: 0.55rem;
+  background-color: var(--lk-bg2);
+}
+
+.nexa-livekit-room .lk-chat-entry {
+  display: flex;
+  flex-direction: column;
+  max-width: 85%;
+  margin: 0;
+}
+
+/* Gönderilen mesajlar (Sağda — Düz Turkuaz) */
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="local"] {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="local"] .lk-meta-data {
+  justify-content: flex-end;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  color: var(--lk-fg5);
+  padding: 0 0.25rem;
+}
+
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="local"] .lk-participant-name {
+  display: none;
+}
+
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="local"] .lk-message-body {
+  background-color: var(--color-nexa-cyan-bright, #06c3e3);
+  color: var(--color-nexa-navy, #05023a);
+  font-weight: 500;
+  border-radius: 14px 14px 4px 14px;
+  padding: 0.5rem 0.85rem;
+  max-width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* Alınan mesajlar (Solda — Düz Beyaz/Açık Gri) */
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="remote"] {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="remote"] .lk-meta-data {
+  justify-content: flex-start;
+  gap: 0.5rem;
+  font-size: 0.7rem;
+  color: var(--lk-fg5);
+  padding: 0 0.25rem;
+}
+
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="remote"] .lk-participant-name {
+  margin-top: 0;
+  font-weight: 700;
+  color: var(--color-nexa-cyan-light, #05dbe7);
+}
+
+.nexa-livekit-room .lk-chat-entry[data-lk-message-origin="remote"] .lk-message-body {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  border-radius: 14px 14px 14px 4px;
+  padding: 0.5rem 0.85rem;
+  max-width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.nexa-livekit-room .lk-chat-form {
+  background-color: var(--lk-bg2);
+  border-top: 1px solid var(--lk-border-color);
+}
+
+.nexa-livekit-room .lk-chat-form-input {
+  background-color: var(--lk-bg3);
+  color: var(--lk-fg);
+  border: 1px solid var(--lk-border-color);
+  border-radius: 9999px;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+.nexa-livekit-room .lk-chat-form-input:focus {
+  outline: none;
+  border-color: var(--color-nexa-cyan-bright, #06c3e3);
+}
+
+.nexa-livekit-room .lk-chat-form-button {
+  background-color: var(--color-nexa-cyan-bright, #06c3e3);
+  color: var(--color-nexa-navy, #05023a);
+  font-weight: 700;
+  border-radius: 9999px;
+}
+
+.nexa-livekit-room .lk-chat-form-button:hover {
+  background-color: var(--color-nexa-cyan-light, #05dbe7);
+}

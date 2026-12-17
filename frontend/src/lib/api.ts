@@ -1,18 +1,20 @@
 import type {
   Applicant,
+  ApplicantComment,
   Exam,
   ExamAssignment,
+  ExamQuestion,
+  ExamReview,
   EvaluationCriteria,
   EvaluationItem,
   Interview,
+  OcrResult,
   User,
 } from '@/types';
 
 /**
- * The UI remains usable with fixture data when NEXT_PUBLIC_NEXA_API_MODE=mock.
- * Set NEXT_PUBLIC_NEXA_API_MODE=remote to connect to the live FastAPI + PostgreSQL backend.
+ * Nexa HR REST API client (Next.js BFF proxy -> FastAPI + PostgreSQL).
  */
-export const isRemoteApiEnabled = process.env.NEXT_PUBLIC_NEXA_API_MODE === 'remote';
 
 type FastApiValidationError = { loc?: Array<string | number>; msg?: string };
 type ApiErrorBody = { detail?: string | FastApiValidationError[] };
@@ -34,7 +36,9 @@ function formatApiError(body: ApiErrorBody, status: number): string {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
 
   const response = await fetch(`/api/v1${path}`, {
     ...init,
@@ -68,8 +72,27 @@ type ApiApplicant = Omit<Applicant, 'createdAt' | 'evaluations' | 'address' | 'p
   createdAt?: string | null;
   evaluations?: ApiEvaluation[];
 };
+type ApiExamQuestion = {
+  id: string;
+  questionText: string;
+  options: string[];
+  correctOptionIndex?: number;
+  points?: number;
+  sortOrder?: number;
+};
 type ApiExam = Omit<Exam, 'createdAt' | 'questions' | 'description'> & {
   description?: string | null;
+  createdAt?: string | null;
+  questions?: ApiExamQuestion[];
+};
+type ApiOcrResult = {
+  id: string;
+  applicantId: string;
+  rawText: string;
+  parsedData: Record<string, unknown>;
+  pageCount: number;
+  modelVersion: string;
+  processingTimeSec?: number | null;
   createdAt?: string | null;
 };
 type ApiExamAssignment = Omit<ExamAssignment, 'assignedAt' | 'completedAt' | 'score'> & {
@@ -118,10 +141,29 @@ export const toApplicant = (applicant: ApiApplicant): Applicant => ({
   evaluations: (applicant.evaluations ?? []).map(toEvaluation),
 });
 
+export const toExamQuestion = (q: ApiExamQuestion): ExamQuestion => ({
+  id: q.id,
+  text: q.questionText,
+  options: q.options ?? [],
+  correctOptionIndex: q.correctOptionIndex ?? 0,
+});
+
 export const toExam = (exam: ApiExam): Exam => ({
   ...exam,
   description: exam.description ?? '',
+  questions: exam.questions ? exam.questions.map(toExamQuestion) : undefined,
   createdAt: formatDateOnly(exam.createdAt),
+});
+
+export const toOcrResult = (item: ApiOcrResult): OcrResult => ({
+  id: item.id,
+  applicantId: item.applicantId,
+  rawText: item.rawText,
+  parsedData: item.parsedData ?? {},
+  pageCount: item.pageCount,
+  modelVersion: item.modelVersion,
+  processingTimeSec: item.processingTimeSec ?? undefined,
+  createdAt: formatDateOnly(item.createdAt),
 });
 
 export const toAssignment = (item: ApiExamAssignment): ExamAssignment => ({
@@ -157,15 +199,28 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
+  previewInvite: (token: string) =>
+    request<{
+      applicantId: string;
+      applicantName: string;
+      email: string;
+      appliedPosition: string;
+      kvkkApproved: boolean;
+    }>(`/auth/invite?token=${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, password: string) =>
+    request<{ accessToken: string; tokenType: string; user: ApiUser }>('/auth/invite/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
 
-  listUsers: () => request<ApiUser[]>('/users/').then((users) => users.map(toUser)),
+  listUsers: () => request<ApiUser[]>('/users').then((users) => users.map(toUser)),
   updateUser: (id: string, data: Partial<User>) =>
     request<ApiUser>(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(data) }).then(toUser),
   deleteUser: (id: string) => request<void>(`/users/${id}`, { method: 'DELETE' }),
 
-  listApplicants: () => request<ApiApplicant[]>('/applicants/').then((items) => items.map(toApplicant)),
+  listApplicants: () => request<ApiApplicant[]>('/applicants').then((items) => items.map(toApplicant)),
   createApplicant: (data: Omit<Applicant, 'id' | 'createdAt' | 'evaluations'>) =>
-    request<ApiApplicant>('/applicants/', { method: 'POST', body: JSON.stringify(data) }).then(toApplicant),
+    request<ApiApplicant>('/applicants', { method: 'POST', body: JSON.stringify(data) }).then(toApplicant),
   updateApplicant: (id: string, data: Partial<Applicant>) =>
     request<ApiApplicant>(`/applicants/${id}`, { method: 'PATCH', body: JSON.stringify(data) }).then(toApplicant),
   deleteApplicant: (id: string) => request<void>(`/applicants/${id}`, { method: 'DELETE' }),
@@ -181,12 +236,44 @@ export const api = {
     }).then(toApplicant),
   approveKvkk: (id: string) =>
     request<ApiApplicant>(`/applicants/${id}/kvkk`, { method: 'POST' }).then(toApplicant),
+  createApplicantInvite: (id: string) =>
+    request<{
+      inviteToken: string;
+      invitePath: string;
+      email: string;
+      applicantName: string;
+      expiresInDays: number;
+      alreadyRegistered: boolean;
+    }>(`/applicants/${id}/invite`, { method: 'POST' }),
+  listApplicantComments: (applicantId: string) =>
+    request<Array<Omit<ApplicantComment, 'createdAt'> & { createdAt?: string | null }>>(
+      `/applicants/${applicantId}/comments`
+    ).then((items) =>
+      items.map((item) => ({
+        ...item,
+        createdAt: formatDateOnly(item.createdAt),
+      }))
+    ),
+  addApplicantComment: (applicantId: string, comment: string) =>
+    request<Omit<ApplicantComment, 'createdAt'> & { createdAt?: string | null }>(
+      `/applicants/${applicantId}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ comment }),
+      }
+    ).then((item) => ({
+      ...item,
+      createdAt: formatDateOnly(item.createdAt),
+    })),
 
-  listExams: () => request<ApiExam[]>('/exams/').then((items) => items.map(toExam)),
+  listExams: () => request<ApiExam[]>('/exams').then((items) => items.map(toExam)),
+  getExam: (id: string) => request<ApiExam>(`/exams/${id}`).then(toExam),
   listAssignments: () =>
     request<ApiExamAssignment[]>('/exams/assignments').then((items) => items.map(toAssignment)),
+  getAssignmentReview: (assignmentId: string) =>
+    request<ExamReview>(`/exams/assignments/${assignmentId}/review`),
   createExam: (data: Omit<Exam, 'id' | 'createdAt'>) =>
-    request<ApiExam>('/exams/', {
+    request<ApiExam>('/exams', {
       method: 'POST',
       body: JSON.stringify({
         ...data,
@@ -251,15 +338,70 @@ export const api = {
     maxScore: number;
     comment: string;
   }) =>
-    request<ApiEvaluation>('/evaluations/', {
+    request<ApiEvaluation>('/evaluations', {
       method: 'POST',
       body: JSON.stringify(data),
     }).then(toEvaluation),
 
-  listInterviews: () => request<ApiInterview[]>('/interviews/').then((items) => items.map(toInterview)),
+  listInterviews: () => request<ApiInterview[]>('/interviews').then((items) => items.map(toInterview)),
   createInterview: (data: Omit<Interview, 'id'>) =>
-    request<ApiInterview>('/interviews/', {
+    request<ApiInterview>('/interviews', {
       method: 'POST',
       body: JSON.stringify(data),
     }).then(toInterview),
+  updateInterviewStatus: (id: string, status: Interview['status'], notes?: string) =>
+    request<ApiInterview>(`/interviews/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, ...(notes !== undefined ? { notes } : {}) }),
+    }).then(toInterview),
+  getInterviewToken: (interviewId: string) =>
+    request<{
+      token: string;
+      serverUrl: string;
+      roomName: string;
+      participantName: string;
+      isModerator: boolean;
+    }>(`/interviews/${interviewId}/token`, { method: 'POST' }),
+
+  uploadApplicantCv: (applicantId: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{
+      applicantId: string;
+      filePath: string;
+      ocrResult: ApiOcrResult;
+      updatedApplicant: ApiApplicant;
+    }>(`/ocr/upload-cv/${applicantId}`, {
+      method: 'POST',
+      body: formData,
+    }).then((res) => ({
+      applicantId: res.applicantId,
+      filePath: res.filePath,
+      ocrResult: toOcrResult(res.ocrResult),
+      updatedApplicant: res.updatedApplicant ? toApplicant(res.updatedApplicant) : undefined,
+    }));
+  },
+  getApplicantOcrResult: (applicantId: string) =>
+    request<ApiOcrResult>(`/ocr/results/${applicantId}`).then(toOcrResult),
+  downloadApplicantCv: async (applicantId: string, fallbackName = 'cv.pdf') => {
+    const response = await fetch(`/api/v1/ocr/download-cv/${applicantId}`, {
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({} as ApiErrorBody));
+      throw new Error(formatApiError(body, response.status));
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1]) : fallbackName;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
 };

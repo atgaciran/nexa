@@ -3,10 +3,12 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { ExamQuestion, ExamType } from "@/types";
 
 export default function NewExamPage() {
   const router = useRouter();
+  const toast = useToast();
   const { addExam } = useAuth();
 
   const [title, setTitle] = useState("");
@@ -66,7 +68,7 @@ export default function NewExamPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      alert("Lütfen sınav başlığı giriniz.");
+      toast.warning("Lütfen sınav başlığı giriniz.");
       return;
     }
 
@@ -85,8 +87,8 @@ export default function NewExamPage() {
 
   return (
     <form onSubmit={handleSubmit} className="max-w-4xl mx-auto pt-2 pb-12 space-y-6">
-      {/* Üst Geri Oku ve Tür Seçici */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Üst Geri Oku ve Sayfa Başlığı */}
+      <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={() => router.back()}
@@ -97,37 +99,66 @@ export default function NewExamPage() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
           </svg>
         </button>
+        <h1 className="text-xl font-bold text-black">Yeni Sınav Oluştur</h1>
+      </div>
 
-        <div className="flex items-center gap-3 text-xs">
+      {/* Sınav Ayarları Kartı (Tür, Süre, Geçme Notu) */}
+      <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="space-y-1.5">
+          <label className="block text-xs font-bold text-gray-800">
+            Sınav Türü <span className="text-red-500">*</span>
+          </label>
           <select
             value={type}
             onChange={(e) => setType(e.target.value as ExamType)}
-            className="border border-gray-300 rounded px-2.5 py-1.5 bg-white text-gray-800 outline-none focus:border-[#254e7a]"
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium bg-gray-50/70 text-gray-900 outline-none focus:bg-white focus:border-[#0d428c] focus:ring-2 focus:ring-[#0d428c]/15 transition-all cursor-pointer"
           >
             <option value="INGILIZCE">İngilizce</option>
             <option value="TEKNIK">Teknik</option>
-            <option value="KARAKTER">Karakter</option>
+            <option value="KARAKTER">Karakter Analizi</option>
           </select>
-          <input
-            type="number"
-            min={5}
-            max={180}
-            value={durationMinutes}
-            onChange={(e) => setDurationMinutes(Number(e.target.value))}
-            title="Süre (Dakika)"
-            className="w-20 border border-gray-300 rounded px-2 py-1.5 bg-white text-gray-800 outline-none"
-          />
-          <span className="text-gray-500">dk</span>
-          <input
-            type="number"
-            min={0}
-            max={100}
-            value={passingScore}
-            onChange={(e) => setPassingScore(Number(e.target.value))}
-            title="Baraj Puanı (%)"
-            className="w-16 border border-gray-300 rounded px-2 py-1.5 bg-white text-gray-800 outline-none"
-          />
-          <span className="text-gray-500">% baraj</span>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-xs font-bold text-gray-800">
+            Sınav Süresi <span className="text-red-500">*</span>
+          </label>
+          <div className="relative">
+            <input
+              type="number"
+              min={5}
+              max={180}
+              required
+              value={durationMinutes}
+              onChange={(e) => setDurationMinutes(Number(e.target.value))}
+              className="w-full border border-gray-300 rounded-lg pl-3 pr-14 py-2 text-sm font-medium bg-gray-50/70 text-gray-900 outline-none focus:bg-white focus:border-[#0d428c] focus:ring-2 focus:ring-[#0d428c]/15 transition-all"
+            />
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500 pointer-events-none">
+              dakika
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-xs font-bold text-gray-800">
+            Geçme Notu (Opsiyonel)
+          </label>
+          <div className="relative">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={passingScore}
+              onChange={(e) => setPassingScore(Number(e.target.value))}
+              className="w-full border border-gray-300 rounded-lg pl-3 pr-8 py-2 text-sm font-medium bg-gray-50/70 text-gray-900 outline-none focus:bg-white focus:border-[#0d428c] focus:ring-2 focus:ring-[#0d428c]/15 transition-all"
+            />
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500 pointer-events-none">
+              %
+            </span>
+          </div>
+          <p className="text-[11px] text-gray-500">
+            Adayın başarılı sayılması için gereken en düşük puan.
+          </p>
         </div>
       </div>
 

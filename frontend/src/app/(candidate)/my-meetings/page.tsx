@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import CrudHeader from "@/components/crud/CrudHeader";
 import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
 import CrudList from "@/components/crud/CrudList";
@@ -21,7 +22,6 @@ export default function CandidateMeetingsPage() {
   };
 
   const columns = [
-    { key: "id", label: "ID" },
     { key: "interviewerName", label: "Görüşmeci" },
     { key: "interviewerRole", label: "Rolü" },
     { key: "scheduledDate", label: "Tarih" },
@@ -58,16 +58,33 @@ export default function CandidateMeetingsPage() {
         filters={filters}
         setFilters={setFilters}
         filterConfig={filterConfig}
-        renderActions={(row) => (
-          <a
-            href={row.meetingLink}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-block text-center w-full py-1 px-2.5 bg-white hover:bg-blue-50 text-ui-primary border border-ui-outline-border rounded text-[11px] font-medium transition-colors"
-          >
-            Görüşmeye Katıl ↗
-          </a>
-        )}
+        renderActions={(row) => {
+          const isJoinable = row.status === "PLANLANDI";
+          if (!isJoinable) {
+            return (
+              <button
+                type="button"
+                disabled
+                title={
+                  row.status === "TAMAMLANDI"
+                    ? "Bu görüşme tamamlanmıştır"
+                    : "Bu görüşme iptal edilmiştir"
+                }
+                className="w-full py-1 px-2.5 bg-gray-100 text-gray-400 border border-gray-200 rounded text-[11px] font-medium cursor-not-allowed"
+              >
+                Görüşmeye Katıl
+              </button>
+            );
+          }
+          return (
+            <Link
+              href={`/room/${row.id}`}
+              className="inline-block text-center w-full py-1 px-2.5 bg-white hover:bg-blue-50 text-ui-primary border border-ui-outline-border rounded text-[11px] font-medium transition-colors"
+            >
+              Görüşmeye Katıl
+            </Link>
+          );
+        }}
       />
     </div>
   );

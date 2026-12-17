@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import ClientLayout from "@/components/layout/ClientLayout";
+import { KvkkModal } from "@/components/candidate/KvkkModal";
 import { useAuth } from "@/context/AuthContext";
-import { Role } from "@/types";
 
 export default function ProfilePage() {
   const { currentUser, currentRole, updateCurrentUser, changePassword, currentApplicant } = useAuth();
@@ -30,6 +30,7 @@ export default function ProfilePage() {
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [passwordSuccessToast, setPasswordSuccessToast] = useState(false);
   const [passwordError, setPasswordError] = useState("");
+  const [showKvkkPreview, setShowKvkkPreview] = useState(false);
 
   // Kullanıcı değiştikçe formu senkronize et
   useEffect(() => {
@@ -52,22 +53,18 @@ export default function ProfilePage() {
   const handleProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-
-    setTimeout(() => {
-      updateCurrentUser({
-        name: formData.name,
-        email: formData.email,
-        phone: formData.phone,
-        title: formData.title,
-        department: formData.department,
-        address: formData.address,
-        bio: formData.bio,
-      });
-
-      setIsSaving(false);
-      setShowSuccessToast(true);
-      setTimeout(() => setShowSuccessToast(false), 4000);
-    }, 400);
+    updateCurrentUser({
+      name: formData.name,
+      email: formData.email,
+      phone: formData.phone,
+      title: formData.title,
+      department: formData.department,
+      address: formData.address,
+      bio: formData.bio,
+    });
+    setIsSaving(false);
+    setShowSuccessToast(true);
+    setTimeout(() => setShowSuccessToast(false), 4000);
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -93,31 +90,6 @@ export default function ProfilePage() {
       setPasswordError(error instanceof Error ? error.message : "Şifre güncellenemedi.");
     }
   };
-
-  const getRoleBadge = (role: Role) => {
-    switch (role) {
-      case "ADMIN":
-        return {
-          icon: "👑",
-          label: "Sistem Yöneticisi (Admin)",
-          classes: "bg-purple-100 text-purple-800 border-purple-200",
-        };
-      case "TEKNIK_SORUMLU":
-        return {
-          icon: "💻",
-          label: "Teknik Mülakat Sorumlusu",
-          classes: "bg-blue-100 text-blue-800 border-blue-200",
-        };
-      case "ADAY":
-        return {
-          icon: "👤",
-          label: "İş Adayı",
-          classes: "bg-emerald-100 text-emerald-800 border-emerald-200",
-        };
-    }
-  };
-
-  const roleInfo = getRoleBadge(currentRole);
 
   return (
     <ClientLayout>
@@ -172,10 +144,7 @@ export default function ProfilePage() {
             {/* Büyük Avatar */}
             <div className="relative group shrink-0">
               <div className="w-24 h-24 rounded-3xl bg-gradient-to-tr from-[#0d428c] to-blue-500 text-white flex items-center justify-center text-3xl font-extrabold shadow-md border-4 border-white ring-1 ring-gray-200">
-                {currentUser.name.charAt(0).toUpperCase()}
-              </div>
-              <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-white rounded-full flex items-center justify-center border border-gray-200 shadow-2xs">
-                <span className="text-sm">{roleInfo.icon}</span>
+                {(currentUser.name || currentUser.email || "U").charAt(0).toUpperCase()}
               </div>
             </div>
 
@@ -183,16 +152,15 @@ export default function ProfilePage() {
             <div className="flex-1 text-center md:text-left space-y-2">
               <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
                 <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
-                  {currentUser.name}
+                  {currentUser.name || "Hesabım"}
                 </h1>
-                <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${roleInfo.classes}`}>
-                  {roleInfo.icon} {roleInfo.label}
-                </span>
               </div>
 
-              <p className="text-sm text-gray-600 font-medium">
-                {currentUser.title || "Kullanıcı"}
-              </p>
+              {currentUser.title && (
+                <p className="text-sm text-gray-600 font-medium">
+                  {currentUser.title}
+                </p>
+              )}
 
               {/* Bilgi Çipleri */}
               <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-6 gap-y-2 pt-2 text-xs text-gray-500 font-medium">
@@ -447,87 +415,6 @@ export default function ProfilePage() {
               </form>
             </div>
 
-            {/* Rol & Sistem Yetkileri Kartı */}
-            <div className="bg-white rounded-3xl border border-gray-200/90 p-6 shadow-xs">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
-                  Rol & Sistem Yetkileri
-                </h3>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${roleInfo.classes}`}>
-                  {roleInfo.label}
-                </span>
-              </div>
-              <p className="text-xs text-gray-500 mb-3">
-                Bu hesaba tanımlanmış yetkiler ve erişim kapsamı:
-              </p>
-
-              <div className="space-y-2 text-xs text-gray-700">
-                {currentRole === "ADMIN" && (
-                  <>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-purple-50/50 border border-purple-100">
-                      <span className="text-purple-600 font-bold">✓</span>
-                      <span>Yeni Aday & Kullanıcı Ekleme / Düzenleme</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-purple-50/50 border border-purple-100">
-                      <span className="text-purple-600 font-bold">✓</span>
-                      <span>Ön Görüşme Notları & Değerlendirme Girişi</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-purple-50/50 border border-purple-100">
-                      <span className="text-purple-600 font-bold">✓</span>
-                      <span>Sınav Oluşturma & Adaya Sınav Atama</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-purple-50/50 border border-purple-100">
-                      <span className="text-purple-600 font-bold">✓</span>
-                      <span>Aday Kabul / Red Durumu Güncelleme</span>
-                    </div>
-                  </>
-                )}
-                {currentRole === "TEKNIK_SORUMLU" && (
-                  <>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50/50 border border-blue-100">
-                      <span className="text-blue-600 font-bold">✓</span>
-                      <span>Aday Teknik İnceleme & Puanlama</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50/50 border border-blue-100">
-                      <span className="text-blue-600 font-bold">✓</span>
-                      <span>Değerlendirme Kriteri & Puan Belirleme</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50/50 border border-blue-100">
-                      <span className="text-blue-600 font-bold">✓</span>
-                      <span>Teknik Sınav & Sonuç İnceleme</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50/50 border border-blue-100">
-                      <span className="text-blue-600 font-bold">✓</span>
-                      <span>Online Teknik Mülakatlara Katılım</span>
-                    </div>
-                  </>
-                )}
-                {currentRole === "ADAY" && (
-                  <>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-emerald-50/50 border border-emerald-100">
-                      <span className="text-emerald-600 font-bold">✓</span>
-                      <span>Başvuru Durumu ve Süreç Takibi</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-emerald-50/50 border border-emerald-100">
-                      <span className="text-emerald-600 font-bold">✓</span>
-                      <span>Atanan Test / Sınavları Çözme</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-emerald-50/50 border border-emerald-100">
-                      <span className="text-emerald-600 font-bold">✓</span>
-                      <span>Online Görüşme & Mülakat Bağlantıları</span>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-emerald-50/50 border border-emerald-100">
-                      <span className="text-emerald-600 font-bold">✓</span>
-                      <span>KVKK Metnini İnceleme ve Onaylama</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
             {/* Aday Rolü İçin Ek KVKK ve Süreç Durumu */}
             {currentRole === "ADAY" && currentApplicant && (
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-3xl p-5 text-xs text-emerald-900 space-y-2">
@@ -546,11 +433,23 @@ export default function ProfilePage() {
                   <span className="text-emerald-700">Aşama:</span>
                   <span className="font-semibold">{currentApplicant.status}</span>
                 </div>
+                {currentApplicant.kvkkApproved && (
+                  <button
+                    type="button"
+                    onClick={() => setShowKvkkPreview(true)}
+                    className="w-full mt-2 py-2 px-3 rounded-xl bg-white hover:bg-emerald-100/70 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Onaylanan KVKK Metnini Görüntüle
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
       </div>
+      {showKvkkPreview && (
+        <KvkkModal readOnly onClose={() => setShowKvkkPreview(false)} />
+      )}
     </ClientLayout>
   );
 }

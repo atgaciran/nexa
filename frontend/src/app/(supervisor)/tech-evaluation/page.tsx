@@ -17,7 +17,6 @@ export default function SupervisorEvaluationPage() {
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<"TEKNIK" | "GENEL" | "ILETISIM">("TEKNIK");
-  const [maxScore, setMaxScore] = useState(30);
   const [description, setDescription] = useState("");
 
   const handleExport = () => {
@@ -31,20 +30,17 @@ export default function SupervisorEvaluationPage() {
     addCriteria({
       title,
       category,
-      maxScore: Number(maxScore),
+      maxScore: 5,
       description,
     });
     setIsOpen(false);
     setTitle("");
     setDescription("");
-    alert("Teknik kriter başarıyla eklendi!");
   };
 
   const columns = [
-    { key: "id", label: "ID" },
     { key: "title", label: "Kriter Başlığı" },
     { key: "category", label: "Kategori" },
-    { key: "maxScore", label: "Max Puan" },
     { key: "description", label: "Açıklama" },
   ];
 
@@ -125,32 +121,17 @@ export default function SupervisorEvaluationPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Kategori</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as any)}
-                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c] bg-white"
-                  >
-                    <option value="TEKNIK">Teknik</option>
-                    <option value="GENEL">Genel</option>
-                    <option value="ILETISIM">İletişim</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Maksimum Puan *</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={100}
-                    required
-                    value={maxScore}
-                    onChange={(e) => setMaxScore(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c]"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Kategori</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as "TEKNIK" | "GENEL" | "ILETISIM")}
+                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:border-[#0d428c] bg-white"
+                >
+                  <option value="TEKNIK">Teknik</option>
+                  <option value="GENEL">Genel</option>
+                  <option value="ILETISIM">İletişim</option>
+                </select>
               </div>
 
               <div>

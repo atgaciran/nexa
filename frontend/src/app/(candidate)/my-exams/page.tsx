@@ -10,11 +10,15 @@ import { useAuth } from "@/context/AuthContext";
 import { exportToCsv } from "@/utils/export";
 import { ExamAssignment } from "@/types";
 
-type CandidateExamRow = ExamAssignment & {
-  typeLabel: string;
-  questionCount: number;
+type CandidateExamRow = {
+  id: string;
+  examId: string;
+  examTitle: string;
+  assignedAt: string;
   entryDateLabel: string;
-  scoreLabel: string;
+  typeLabel: string;
+  questionCountLabel: string;
+  status: ExamAssignment["status"];
 };
 
 export default function CandidateExamsPage() {
@@ -33,18 +37,23 @@ export default function CandidateExamsPage() {
         : a.examType === "TEKNIK"
         ? "Teknik"
         : "Karakter";
+    const resolvedCount = a.questionCount ?? exam?.questions?.length ?? exam?.questionCount;
     return {
-      ...a,
-      typeLabel,
-      questionCount: exam?.questions?.length ?? exam?.questionCount ?? 10,
+      id: a.id,
+      examId: a.examId,
+      examTitle: a.examTitle,
+      assignedAt: a.assignedAt,
       entryDateLabel: a.completedAt || "-",
-      scoreLabel: a.score !== undefined ? String(a.score) : "-",
+      typeLabel,
+      questionCountLabel: resolvedCount !== undefined ? String(resolvedCount) : "-",
+      status: a.status,
     };
   });
 
   const columns: Column<CandidateExamRow>[] = [
     { key: "assignedAt", label: "Oluşturulma Tarihi", className: "w-[150px]" },
     { key: "entryDateLabel", label: "Sınava Giriş Tarihi", className: "w-[150px]" },
+    { key: "examTitle", label: "Sınav Adı" },
     {
       key: "typeLabel",
       label: "Tür",
@@ -56,16 +65,10 @@ export default function CandidateExamsPage() {
       ],
     },
     {
-      key: "questionCount",
+      key: "questionCountLabel",
       label: "Soru Sayısı",
       className: "text-center",
-      render: (item) => <div className="text-center font-semibold">{item.questionCount}</div>,
-    },
-    {
-      key: "scoreLabel",
-      label: "Alınan Puan",
-      className: "text-center",
-      render: (item) => <div className="text-center font-semibold">{item.scoreLabel}</div>,
+      render: (item) => <div className="text-center font-semibold">{item.questionCountLabel}</div>,
     },
   ];
 

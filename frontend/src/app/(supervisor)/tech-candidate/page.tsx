@@ -63,7 +63,7 @@ export default function SupervisorCandidatePage() {
         columns={columns}
         data={rows}
         hideExportBar
-        striped={false}
+        striped
         actionsWidth="w-[120px]"
         renderActions={(row) => (
           <div className="flex justify-center">

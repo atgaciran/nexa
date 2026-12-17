@@ -1,15 +1,19 @@
 "use client";
 
-import React, { useState, use, Suspense } from "react";
+import React, { useState, useEffect, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/buttons/Button";
+import { DetailSkeleton } from "@/components/ui/Skeleton";
+import { api } from "@/lib/api";
 import { exportToCsv } from "@/utils/export";
-import { ExamQuestion } from "@/types";
+import { Exam, ExamQuestion } from "@/types";
 
 function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
+  const toast = useToast();
   const {
     exams,
     applicants,
@@ -18,9 +22,36 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
     unassignExamFromApplicant,
     updateExam,
     deleteExam,
+    isHydrating,
   } = useAuth();
 
-  const exam = exams.find((e) => e.id === resolvedParams.id);
+  const listExam = exams.find((e) => e.id === resolvedParams.id);
+  const [remoteExam, setRemoteExam] = useState<Exam | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+
+  // GET /api/v1/exams/{id} ile güncel soru listesini çek
+  useEffect(() => {
+    if (!resolvedParams.id) return;
+    let cancelled = false;
+    setIsLoadingDetail(true);
+    void api.getExam(resolvedParams.id)
+      .then((detail) => {
+        if (!cancelled) setRemoteExam(detail);
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteExam(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDetail(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedParams.id]);
+
+  const exam: Exam | undefined = remoteExam
+    ? { ...(listExam ?? remoteExam), ...remoteExam, questions: remoteExam.questions ?? listExam?.questions }
+    : listExam;
 
   // Dual-list search & selection states
   const [leftFirstName, setLeftFirstName] = useState("");
@@ -37,6 +68,10 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const [editQuestions, setEditQuestions] = useState<ExamQuestion[]>(
     exam?.questions || []
   );
+
+  if ((isHydrating || isLoadingDetail) && !exam) {
+    return <DetailSkeleton />;
+  }
 
   if (!exam) {
     return (
@@ -84,14 +119,22 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
   const handleAssignSelected = () => {
     if (selectedToAssign.length === 0) return;
-    selectedToAssign.forEach((appId) => assignExamToApplicant(exam.id, appId));
+    const count = selectedToAssign.length;
+    selectedToAssign.forEach((appId) => assignExamToApplicant(exam.id, appId, { silent: true }));
     setSelectedToAssign([]);
+    toast.success(
+      count === 1 ? "1 adaya sınav atandı." : `${count} adaya sınav atandı.`
+    );
   };
 
   const handleUnassignSelected = () => {
     if (selectedToUnassign.length === 0) return;
-    selectedToUnassign.forEach((appId) => unassignExamFromApplicant(exam.id, appId));
+    const count = selectedToUnassign.length;
+    selectedToUnassign.forEach((appId) => unassignExamFromApplicant(exam.id, appId, { silent: true }));
     setSelectedToUnassign([]);
+    toast.info(
+      count === 1 ? "1 adayın sınav ataması kaldırıldı." : `${count} adayın sınav ataması kaldırıldı.`
+    );
   };
 
   const startEditing = () => {

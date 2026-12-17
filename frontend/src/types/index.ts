@@ -22,17 +22,6 @@ export interface User {
   createdAt: string;
 }
 
-export interface MockAccount {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  title: string;
-  icon: string;
-  badge: string;
-  dashboardUrl: string;
-}
-
 export interface EvaluationItem {
   id: string;
   criteriaTitle: string;
@@ -40,6 +29,16 @@ export interface EvaluationItem {
   maxScore: number;
   evaluatedBy: string;
   evaluatorRole: 'ADMIN' | 'TEKNIK_SORUMLU';
+  comment: string;
+  createdAt: string;
+}
+
+export interface ApplicantComment {
+  id: string;
+  applicantId: string;
+  authorId?: string;
+  authorName: string;
+  authorRole: 'ADMIN' | 'TEKNIK_SORUMLU';
   comment: string;
   createdAt: string;
 }
@@ -60,6 +59,30 @@ export interface Applicant {
   kvkkApprovedAt?: string;
   assignedExamsCount?: number;
   completedExamsCount?: number;
+  cvFilePath?: string;
+  ocrRawText?: string;
+  createdAt: string;
+}
+
+export interface OcrParsedData {
+  skills?: string[];
+  experienceYears?: number | null;
+  experience_years?: number | null;
+  education?: string[];
+  email?: string | null;
+  phone?: string | null;
+  location?: string | null;
+  [key: string]: unknown;
+}
+
+export interface OcrResult {
+  id: string;
+  applicantId: string;
+  rawText: string;
+  parsedData: OcrParsedData;
+  pageCount: number;
+  modelVersion: string;
+  processingTimeSec?: number;
   createdAt: string;
 }
 
@@ -89,12 +112,40 @@ export interface ExamAssignment {
   examId: string;
   examTitle: string;
   examType: ExamType;
+  questionCount?: number;
   applicantId: string;
   applicantName: string;
   status: 'BEKLIYOR' | 'DEVAM_EDIYOR' | 'TAMAMLANDI';
   score?: number;
   assignedAt: string;
   completedAt?: string;
+}
+
+export interface ExamReviewQuestion {
+  id: string;
+  questionText: string;
+  options: string[];
+  correctOptionIndex: number;
+  selectedOptionIndex: number | null;
+  isCorrect: boolean;
+  points: number;
+  sortOrder: number;
+}
+
+export interface ExamReview {
+  assignmentId: string;
+  examId: string;
+  examTitle: string;
+  examType: ExamType;
+  applicantId: string;
+  applicantName: string;
+  status: 'BEKLIYOR' | 'DEVAM_EDIYOR' | 'TAMAMLANDI';
+  score?: number;
+  completedAt?: string;
+  correctCount: number;
+  wrongCount: number;
+  totalQuestions: number;
+  questions: ExamReviewQuestion[];
 }
 
 export interface EvaluationCriteria {

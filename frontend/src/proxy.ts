@@ -46,8 +46,20 @@ export function proxy(request: NextRequest) {
       );
     }
 
+    // FastAPI collection root endpoints (@router.get("/") / @router.post("/")) expect a trailing slash.
+    // Next.js strips trailing slashes before proxy.ts (308), so we restore it on the upstream rewrite
+    // to prevent FastAPI from issuing a cross-origin 307 redirect that drops the Authorization header.
+    const COLLECTION_ROOTS = new Set([
+      '/api/v1/users',
+      '/api/v1/applicants',
+      '/api/v1/exams',
+      '/api/v1/evaluations',
+      '/api/v1/interviews',
+    ]);
+    const upstreamPath = COLLECTION_ROOTS.has(pathname) ? `${pathname}/` : pathname;
+
     // Hedef backend URL'ini oluştur
-    const targetUrl = new URL(pathname + search, BACKEND_BASE_URL);
+    const targetUrl = new URL(upstreamPath + search, BACKEND_BASE_URL);
 
     // İstek başlıklarını klonla ve zenginleştir
     const requestHeaders = new Headers(request.headers);
@@ -112,10 +124,14 @@ export function proxy(request: NextRequest) {
     pathname.startsWith('/kvkk');
 
   const isProtectedRoute =
-    isAdminRoute || isSupervisorRoute || isCandidateRoute || pathname.startsWith('/profile');
+    isAdminRoute ||
+    isSupervisorRoute ||
+    isCandidateRoute ||
+    pathname.startsWith('/profile') ||
+    pathname.startsWith('/room');
 
-  // Remote API modunda oturum açmadan korumalı sayfalara erişimi engelle
-  if (process.env.NEXT_PUBLIC_NEXA_API_MODE === 'remote' && isProtectedRoute && !tokenCookie) {
+  // Oturum açmadan korumalı sayfalara erişimi engelle
+  if (isProtectedRoute && !tokenCookie) {
     return NextResponse.redirect(new URL('/', request.url));
   }
 

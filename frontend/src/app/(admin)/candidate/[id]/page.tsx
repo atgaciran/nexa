@@ -1,17 +1,20 @@
 "use client";
 
-import React, { useState, use, Suspense } from "react";
+import React, { useState, useEffect, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/buttons/Button";
-import { StatusBadge } from "@/components/common/Badge";
-import { ApplicantStatus } from "@/types";
+import { CardSkeleton, DetailSkeleton } from "@/components/ui/Skeleton";
+import { api } from "@/lib/api";
+import { ApplicantComment, ApplicantStatus, ExamReview, OcrResult } from "@/types";
 
 type TabKey = "general" | "exams" | "evaluations" | "meetings" | "comments";
 
 function CandidateDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
+  const toast = useToast();
   const {
     applicants,
     updateApplicant,
@@ -24,6 +27,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
     currentRole,
     examAssignments,
     interviews,
+    isHydrating,
   } = useAuth();
 
   const listPath = currentRole === "TEKNIK_SORUMLU" ? "/tech-candidate" : "/candidate";
@@ -38,10 +42,80 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   const [phone, setPhone] = useState(applicant?.phone || "");
   const [address, setAddress] = useState(applicant?.address || "");
   const [notes, setNotes] = useState(applicant?.preInterviewNotes || "");
+  const [pendingStatus, setPendingStatus] = useState<ApplicantStatus>(
+    applicant?.status || "YENI_BASVURU"
+  );
 
   const [selectedCriteria, setSelectedCriteria] = useState(criteria[0]?.title || "Teknik Yeterlilik");
-  const [scoreInput, setScoreInput] = useState(85);
+  const [scoreInput, setScoreInput] = useState(4);
   const [commentInput, setCommentInput] = useState("");
+
+  // CV İndirme & İsteğe Bağlı AI OCR Analizi State
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
+  const [ocrNotFound, setOcrNotFound] = useState(false);
+  const [isLoadingOcr, setIsLoadingOcr] = useState(false);
+  const [isDownloadingCv, setIsDownloadingCv] = useState(false);
+  const [showRawOcr, setShowRawOcr] = useState(false);
+
+  // Sınav Cevap Karşılaştırma Modalı State
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [examReview, setExamReview] = useState<ExamReview | null>(null);
+  const [isLoadingReview, setIsLoadingReview] = useState(false);
+
+  // Bağımsız Yorumlar State (Admin & Teknik Sorumlu)
+  const [comments, setComments] = useState<ApplicantComment[]>([]);
+  const [isLoadingComments, setIsLoadingComments] = useState(false);
+  const [newCommentText, setNewCommentText] = useState("");
+  const [isSavingComment, setIsSavingComment] = useState(false);
+
+  // Sync form fields when applicant finishes hydrating
+  useEffect(() => {
+    if (!applicant) return;
+    setFirstName(applicant.firstName || "");
+    setLastName(applicant.lastName || "");
+    setEmail(applicant.email || "");
+    setPhone(applicant.phone || "");
+    setAddress(applicant.address || "");
+    setNotes(applicant.preInterviewNotes || "");
+    setPendingStatus(applicant.status);
+  }, [applicant]);
+
+  // Reset OCR panel & fetch independent comments when switching applicants
+  useEffect(() => {
+    setOcrOpen(false);
+    setOcrResult(null);
+    setOcrNotFound(false);
+    setShowRawOcr(false);
+    setNewCommentText("");
+
+    if (!applicant?.id) {
+      setComments([]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingComments(true);
+    void api
+      .listApplicantComments(applicant.id)
+      .then((res) => {
+        if (!cancelled) setComments(res);
+      })
+      .catch(() => {
+        if (!cancelled) setComments([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingComments(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applicant?.id]);
+
+  if (isHydrating && !applicant) {
+    return <DetailSkeleton />;
+  }
 
   if (!applicant) {
     return (
@@ -58,17 +132,92 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   const candidateMeetings = interviews.filter((i) => i.applicantId === applicant.id);
 
   const handleSaveProfile = () => {
-    updateApplicant(applicant.id, {
-      firstName,
-      lastName,
-      email,
-      phone,
-      address,
-      preInterviewNotes: notes,
-    });
-    addPreInterviewNotes(applicant.id, notes);
+    const profileChanged =
+      firstName !== (applicant.firstName || "") ||
+      lastName !== (applicant.lastName || "") ||
+      email !== (applicant.email || "") ||
+      phone !== (applicant.phone || "") ||
+      address !== (applicant.address || "");
+
+    const notesChanged = notes !== (applicant.preInterviewNotes || "");
+    const statusChanged = pendingStatus !== applicant.status;
+
+    if (profileChanged) {
+      updateApplicant(applicant.id, {
+        firstName,
+        lastName,
+        email,
+        phone,
+        address,
+      });
+    }
+    if (notesChanged) {
+      addPreInterviewNotes(applicant.id, notes);
+    }
+    if (statusChanged) {
+      updateApplicantStatus(applicant.id, pendingStatus);
+    }
     setIsEditing(false);
-    alert("Aday bilgileri güncellendi.");
+  };
+
+  const handleCancelEdit = () => {
+    setFirstName(applicant.firstName || "");
+    setLastName(applicant.lastName || "");
+    setEmail(applicant.email || "");
+    setPhone(applicant.phone || "");
+    setAddress(applicant.address || "");
+    setNotes(applicant.preInterviewNotes || "");
+    setPendingStatus(applicant.status);
+    setIsEditing(false);
+  };
+
+  const handleToggleOcrView = async () => {
+    if (ocrOpen) {
+      setOcrOpen(false);
+      return;
+    }
+    setOcrOpen(true);
+    setIsLoadingOcr(true);
+    setOcrNotFound(false);
+    try {
+      const res = await api.getApplicantOcrResult(applicant.id);
+      setOcrResult(res);
+    } catch {
+      setOcrResult(null);
+      setOcrNotFound(true);
+    } finally {
+      setIsLoadingOcr(false);
+    }
+  };
+
+  const handleOpenExamReview = async (assignmentId: string) => {
+    setReviewModalOpen(true);
+    setExamReview(null);
+    setIsLoadingReview(true);
+    try {
+      const review = await api.getAssignmentReview(assignmentId);
+      setExamReview(review);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sınav cevapları yüklenemedi.");
+      setReviewModalOpen(false);
+    } finally {
+      setIsLoadingReview(false);
+    }
+  };
+
+  const handleDownloadCv = async () => {
+    setIsDownloadingCv(true);
+    try {
+      await api.downloadApplicantCv(
+        applicant.id,
+        `${applicant.firstName}_${applicant.lastName}_CV.pdf`
+      );
+      toast.success("CV dosyası indirildi.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "CV dosyası bulunamadı veya indirilemedi.");
+    } finally {
+      setIsDownloadingCv(false);
+    }
   };
 
   const handleDelete = () => {
@@ -82,17 +231,32 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
     updateApplicantStatus(applicant.id, status);
   };
 
+  const handleAddStandaloneComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCommentText.trim()) return;
+    setIsSavingComment(true);
+    try {
+      const created = await api.addApplicantComment(applicant.id, newCommentText.trim());
+      setComments((prev) => [created, ...prev]);
+      setNewCommentText("");
+      toast.success("Yorumunuz kaydedildi.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Yorum kaydedilemedi.");
+    } finally {
+      setIsSavingComment(false);
+    }
+  };
+
   const handleAddEvaluation = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentInput.trim()) return;
     addEvaluation(applicant.id, {
-      criteriaTitle: selectedCriteria,
+      criteriaTitle: selectedCriteria || criteria[0]?.title || "Genel Değerlendirme",
       score: Number(scoreInput),
-      maxScore: 100,
+      maxScore: 5,
       comment: commentInput,
     });
     setCommentInput("");
-    alert("Değerlendirme kaydedildi.");
   };
 
   const tabs: { key: TabKey; label: string }[] = [
@@ -103,35 +267,67 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
     { key: "comments", label: "Yorumlar" },
   ];
 
+  const statusMeta: Record<
+    ApplicantStatus,
+    { label: string; dot: string; pill: string }
+  > = {
+    YENI_BASVURU: {
+      label: "Yeni Başvuru",
+      dot: "bg-sky-500",
+      pill: "bg-sky-50 text-sky-800 border-sky-200",
+    },
+    ON_GORUSME: {
+      label: "Ön Görüşme",
+      dot: "bg-indigo-500",
+      pill: "bg-indigo-50 text-indigo-800 border-indigo-200",
+    },
+    SINAV_ASAMASINDA: {
+      label: "Sınav Aşamasında",
+      dot: "bg-amber-500",
+      pill: "bg-amber-50 text-amber-800 border-amber-200",
+    },
+    MULAKAT_ASAMASINDA: {
+      label: "Mülakat Aşamasında",
+      dot: "bg-violet-500",
+      pill: "bg-violet-50 text-violet-800 border-violet-200",
+    },
+    KABUL_EDILDI: {
+      label: "Kabul Edildi",
+      dot: "bg-emerald-500",
+      pill: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    },
+    REDDEDILDI: {
+      label: "Reddedildi",
+      dot: "bg-rose-500",
+      pill: "bg-rose-50 text-rose-800 border-rose-200",
+    },
+  };
+
+  const displayedStatus = isEditing ? pendingStatus : applicant.status;
+  const currentStatusMeta = statusMeta[displayedStatus];
+
   return (
     <div className="max-w-5xl mx-auto pt-2 pb-10 space-y-5">
-      {/* Üst Başlık */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Üst Başlık ve Kurumsal Durum / Karar Çubuğu */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => router.push(listPath)}
-            className="p-1.5 text-black hover:bg-gray-100 rounded transition-colors cursor-pointer"
+            className="p-1.5 text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
             aria-label="Geri Dön"
           >
             <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
             </svg>
           </button>
-          <h1 className="text-2xl font-bold text-black">Aday Detayları</h1>
-          <StatusBadge status={applicant.status} />
-        </div>
-
-        {currentRole === "ADMIN" && (
-          <div className="flex items-center gap-2">
-            <Button variant="add" size="sm" onClick={() => handleStatusChange("KABUL_EDILDI")}>
-              ✓ Kabul Et
-            </Button>
-            <Button variant="danger" size="sm" onClick={() => handleStatusChange("REDDEDILDI")}>
-              ✕ Reddet
-            </Button>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+              {applicant.firstName} {applicant.lastName}
+            </h1>
+            <p className="text-xs text-gray-500 mt-0.5">{applicant.appliedPosition}</p>
           </div>
-        )}
+        </div>
       </div>
 
       {/* Klasör Tipi Sekmeler */}
@@ -169,7 +365,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                         <Button variant="save" size="sm" onClick={handleSaveProfile}>
                           Kaydet
                         </Button>
-                        <Button variant="cancel" size="sm" onClick={() => setIsEditing(false)}>
+                        <Button variant="cancel" size="sm" onClick={handleCancelEdit}>
                           İptal
                         </Button>
                       </>
@@ -279,6 +475,74 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                     />
                   </div>
 
+                  {/* Satır 1: Sol = Başvuru Durumu | Sağ = CV */}
+                  <div className="flex items-start gap-3">
+                    <label className="w-24 text-xs font-bold text-black shrink-0 pt-1.5">Başvuru Durumu</label>
+                    <div className="flex-1 flex flex-col gap-2">
+                      <div
+                        className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded border text-xs font-semibold ${currentStatusMeta.pill}`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${currentStatusMeta.dot}`} />
+                        <span>{currentStatusMeta.label}</span>
+                      </div>
+                      {currentRole === "ADMIN" && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={!isEditing}
+                            title={!isEditing ? "Durumu değiştirmek için önce Düzenle butonuna basın" : "Adayı Kabul Et"}
+                            onClick={() => setPendingStatus("KABUL_EDILDI")}
+                            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                              !isEditing ? "opacity-55 cursor-not-allowed" : "cursor-pointer"
+                            } ${
+                              displayedStatus === "KABUL_EDILDI"
+                                ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                                : "bg-white text-emerald-700 border-emerald-300 hover:bg-emerald-50 disabled:hover:bg-white"
+                            }`}
+                          >
+                            <span>✓</span>
+                            <span>Kabul Et</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isEditing}
+                            title={!isEditing ? "Durumu değiştirmek için önce Düzenle butonuna basın" : "Adayı Reddet"}
+                            onClick={() => setPendingStatus("REDDEDILDI")}
+                            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                              !isEditing ? "opacity-55 cursor-not-allowed" : "cursor-pointer"
+                            } ${
+                              displayedStatus === "REDDEDILDI"
+                                ? "bg-rose-600 text-white border-rose-600 shadow-xs"
+                                : "bg-white text-rose-700 border-rose-300 hover:bg-rose-50 disabled:hover:bg-white"
+                            }`}
+                          >
+                            <span>✕</span>
+                            <span>Reddet</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <label className="w-24 text-xs font-bold text-black shrink-0 pt-1.5">CV Durumu</label>
+                    <div className="flex-1 flex flex-col gap-2">
+                      <div className="px-3 py-1.5 text-xs text-center rounded border border-gray-400 bg-[#E8E8E8] text-gray-800 font-medium">
+                        {applicant.cvFilePath ? "CV Yüklendi" : "CV Bekleniyor"}
+                      </div>
+                      <Button
+                        variant="details"
+                        size="sm"
+                        fullWidth
+                        disabled={isDownloadingCv}
+                        onClick={handleDownloadCv}
+                      >
+                        {isDownloadingCv ? "İndiriliyor..." : "CV İndir"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Satır 2: Sol = Form Durumu (tek satır) | Sağ = OCR Analizi (tek satır) */}
                   <div className="flex items-center gap-3">
                     <label className="w-24 text-xs font-bold text-black shrink-0">Form Durumu</label>
                     <div className="flex-1 px-3 py-1.5 text-xs text-center rounded border border-gray-400 bg-[#E8E8E8] text-gray-800 font-medium">
@@ -287,30 +551,101 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <label className="w-24 text-xs font-bold text-black shrink-0">CV</label>
+                    <label className="w-24 text-xs font-bold text-black shrink-0">OCR Analizi</label>
                     <Button
                       variant="details"
                       size="sm"
                       fullWidth
-                      onClick={() => alert(`${applicant.firstName}_${applicant.lastName}_CV.pdf indiriliyor...`)}
+                      disabled={isLoadingOcr}
+                      onClick={() => void handleToggleOcrView()}
                     >
-                      İndir
-                    </Button>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <label className="w-24 text-xs font-bold text-black shrink-0">Form</label>
-                    <Button
-                      variant="details"
-                      size="sm"
-                      fullWidth
-                      onClick={() => alert(`KVKK ve İş Başvuru Formu (${applicant.kvkkApproved ? "Onaylı" : "Bekliyor"})`)}
-                    >
-                      Görüntüle
+                      {isLoadingOcr ? "Yükleniyor..." : ocrOpen ? "Gizle" : "Görüntüle"}
                     </Button>
                   </div>
                 </div>
               </div>
+
+              {/* İsteğe Bağlı AI Unlimited-OCR Analiz Sonuç Paneli */}
+              {ocrOpen && (
+                <div className="pt-4 border-t border-gray-300/80 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-black uppercase tracking-wide">
+                      OCR Analiz Sonucu
+                    </h3>
+                    {ocrResult && (
+                      <span className="text-[11px] text-gray-600">
+                        Model: <span className="font-semibold">{ocrResult.modelVersion}</span> • {ocrResult.pageCount} sayfa
+                        {ocrResult.processingTimeSec !== undefined ? ` • ${ocrResult.processingTimeSec.toFixed(2)} sn` : ""}
+                      </span>
+                    )}
+                  </div>
+
+                  {isLoadingOcr ? (
+                    <CardSkeleton lines={3} />
+                  ) : ocrResult ? (
+                    <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3 text-xs">
+                      {Array.isArray(ocrResult.parsedData.skills) && ocrResult.parsedData.skills.length > 0 && (
+                        <div>
+                          <p className="font-bold text-gray-700 mb-1.5">Tespit Edilen Yetkinlikler</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ocrResult.parsedData.skills.map((skill, idx) => (
+                              <span
+                                key={`${skill}-${idx}`}
+                                className="px-2.5 py-0.5 rounded-full bg-blue-50 text-ui-primary border border-blue-200 font-semibold text-[11px]"
+                              >
+                                {skill}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-gray-700">
+                        {ocrResult.parsedData.phone && (
+                          <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
+                            <span className="text-gray-500 block">Telefon</span>
+                            <span className="font-semibold">{String(ocrResult.parsedData.phone)}</span>
+                          </div>
+                        )}
+                        {ocrResult.parsedData.location && (
+                          <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
+                            <span className="text-gray-500 block">Konum</span>
+                            <span className="font-semibold">{String(ocrResult.parsedData.location)}</span>
+                          </div>
+                        )}
+                        {(ocrResult.parsedData.experience_years ?? ocrResult.parsedData.experienceYears) !== undefined &&
+                          (ocrResult.parsedData.experience_years ?? ocrResult.parsedData.experienceYears) !== null && (
+                            <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
+                              <span className="text-gray-500 block">Deneyim</span>
+                              <span className="font-semibold">
+                                {String(ocrResult.parsedData.experience_years ?? ocrResult.parsedData.experienceYears)} yıl
+                              </span>
+                            </div>
+                          )}
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setShowRawOcr((prev) => !prev)}
+                          className="text-ui-primary font-semibold hover:underline cursor-pointer text-[11px]"
+                        >
+                          {showRawOcr ? "Ham OCR Metnini Gizle ▲" : "Ham OCR Metnini Göster ▼"}
+                        </button>
+                        {showRawOcr && (
+                          <pre className="mt-2 p-3 bg-gray-50 border border-gray-200 rounded-lg text-[11px] text-gray-800 whitespace-pre-wrap max-h-56 overflow-y-auto font-mono">
+                            {ocrResult.rawText}
+                          </pre>
+                        )}
+                      </div>
+                    </div>
+                  ) : ocrNotFound ? (
+                    <div className="bg-white/80 rounded-xl border border-dashed border-gray-300 p-4 text-xs text-gray-600">
+                      Aday henüz özgeçmiş (CV) yüklememiş; CV yüklendiğinde OCR analizi burada görüntülenecektir.
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
           )}
 
@@ -342,13 +677,24 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                       <span className="font-medium truncate">{ex.examTitle}</span>
                       <span>{ex.examType === "INGILIZCE" ? "İngilizce" : ex.examType === "TEKNIK" ? "Teknik" : "Karakter"}</span>
                       <span className="font-semibold">{ex.score !== undefined ? `%${ex.score}` : "-"}</span>
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/exams/${ex.examId}`)}
-                        className="text-ui-primary font-bold hover:underline cursor-pointer"
-                      >
-                        Detaylar
-                      </button>
+                      <div className="flex items-center justify-center gap-2">
+                        {ex.status === "TAMAMLANDI" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenExamReview(ex.id)}
+                            className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-ui-primary border border-blue-200 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                          >
+                            Cevapları İncele
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/exams/${ex.examId}`)}
+                          className="text-ui-primary font-bold hover:underline cursor-pointer"
+                        >
+                          Sınav
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -387,28 +733,37 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
 
               <form onSubmit={handleAddEvaluation} className="bg-white rounded-lg p-4 space-y-3 border border-gray-200">
                 <h3 className="text-xs font-bold text-black">Yeni Değerlendirme Ekle ({currentUser.name})</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                   <select
                     value={selectedCriteria}
                     onChange={(e) => setSelectedCriteria(e.target.value)}
-                    className="border border-gray-300 rounded px-3 py-1.5 text-xs bg-white"
+                    className="border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white outline-none focus:border-ui-primary"
                   >
                     {criteria.map((c) => (
                       <option key={c.id} value={c.title}>
-                        {c.title} (Max: {c.maxScore}p)
+                        {c.title}
                       </option>
                     ))}
                   </select>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-semibold">Puan: {scoreInput}</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={scoreInput}
-                      onChange={(e) => setScoreInput(Number(e.target.value))}
-                      className="flex-1 accent-ui-primary"
-                    />
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[11px] text-gray-500 font-medium">En Az</span>
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 3, 4, 5].map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setScoreInput(num)}
+                          className={`w-8 h-8 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                            scoreInput === num
+                              ? "bg-ui-primary text-white border-ui-primary shadow-xs scale-105"
+                              : "bg-gray-50 text-gray-700 border-gray-300 hover:bg-blue-50 hover:border-ui-primary"
+                          }`}
+                        >
+                          {num}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-gray-500 font-medium">En Çok</span>
                   </div>
                 </div>
                 <textarea
@@ -456,14 +811,21 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                       <span>{m.scheduledDate} • {m.scheduledTime}</span>
                       <span className="font-medium">{m.notes || "Ön Görüşme"}</span>
                       <span>Mülakat</span>
-                      <a
-                        href={m.meetingLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-ui-primary font-bold hover:underline"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          router.push(
+                            m.status === "PLANLANDI"
+                              ? `/room/${m.id}`
+                              : currentRole === "TEKNIK_SORUMLU"
+                              ? `/tech-meetings/${m.id}`
+                              : `/meetings/${m.id}`
+                          )
+                        }
+                        className="text-ui-primary font-bold hover:underline cursor-pointer"
                       >
-                        Detaylar
-                      </a>
+                        {m.status === "PLANLANDI" ? "Odaya Katıl" : "Detaylar"}
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -474,35 +836,200 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
           )}
 
           {activeTab === "comments" && (
-            <div className="space-y-4">
-              <h2 className="text-sm font-bold text-black">Yorumlar</h2>
-              {applicant.evaluations.length > 0 ? (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-[120px_160px_1fr] px-4 py-2 text-xs font-bold text-black">
-                    <span>Yorum Tarihi</span>
-                    <span>Yorum Sahibi</span>
-                    <span>Yorum</span>
-                  </div>
-                  {applicant.evaluations.map((ev) => (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-sm font-bold text-black">Yorumlar</h2>
+                <p className="text-xs text-gray-600 mt-0.5">
+                  Admin ve Teknik Sorumlu&apos;nun aday hakkında puandan bağımsız olarak paylaştığı serbest yorumlar.
+                </p>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleAddStandaloneComment(e)}
+                className="bg-white rounded-xl p-4 space-y-3 border border-gray-200"
+              >
+                <label className="block text-xs font-bold text-black">
+                  Yeni Yorum Ekle ({currentUser.name})
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={newCommentText}
+                  onChange={(e) => setNewCommentText(e.target.value)}
+                  placeholder="Aday hakkındaki gözlem veya yorumunuzu yazınız..."
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs outline-none focus:border-ui-primary focus:ring-2 focus:ring-ui-primary/15"
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" variant="save" size="sm" disabled={isSavingComment}>
+                    {isSavingComment ? "Kaydediliyor..." : "Yorumu Kaydet"}
+                  </Button>
+                </div>
+              </form>
+
+              {isLoadingComments ? (
+                <CardSkeleton lines={3} />
+              ) : comments.length > 0 ? (
+                <div className="space-y-2.5">
+                  {comments.map((item) => (
                     <div
-                      key={ev.id}
-                      className="grid grid-cols-[120px_160px_1fr] items-center px-4 py-3 bg-white rounded-lg text-xs text-gray-800 shadow-2xs"
+                      key={item.id}
+                      className="bg-white rounded-xl border border-gray-200 p-4 space-y-2 text-xs shadow-2xs"
                     >
-                      <span>{ev.createdAt}</span>
-                      <span className="font-medium">
-                        {ev.evaluatorRole === "ADMIN" ? "Admin" : "Teknik Sorumlu"} ({ev.evaluatedBy})
-                      </span>
-                      <span>{ev.comment}</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              item.authorRole === "ADMIN"
+                                ? "bg-purple-50 text-purple-700 border-purple-200"
+                                : "bg-sky-50 text-sky-700 border-sky-200"
+                            }`}
+                          >
+                            {item.authorRole === "ADMIN" ? "Admin" : "Teknik Sorumlu"}
+                          </span>
+                          <span className="font-bold text-gray-900">{item.authorName}</span>
+                        </div>
+                        <span className="text-[11px] text-gray-400">{item.createdAt}</span>
+                      </div>
+                      <p className="text-gray-800 whitespace-pre-wrap leading-relaxed pt-1 border-t border-gray-100">
+                        {item.comment}
+                      </p>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-gray-500 italic py-6 text-center">Henüz yorum bulunmuyor.</p>
+                <p className="text-xs text-gray-500 italic py-6 text-center">
+                  Henüz bağımsız yorum eklenmemiş.
+                </p>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Sınav Cevap Karşılaştırma Modalı */}
+      {reviewModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">
+                  {examReview ? examReview.examTitle : "Sınav Cevap Karşılaştırması"}
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {applicant.firstName} {applicant.lastName} — Doğru / Yanlış Cevap Analizi
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewModalOpen(false)}
+                className="text-gray-400 hover:text-gray-700 text-lg font-bold px-1.5 cursor-pointer"
+                aria-label="Kapat"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+              {isLoadingReview ? (
+                <CardSkeleton lines={5} />
+              ) : examReview ? (
+                <>
+                  {/* Özet Skor Barı */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                      <span className="text-[11px] text-gray-500 block">Toplam Soru</span>
+                      <span className="text-lg font-extrabold text-gray-900">{examReview.totalQuestions}</span>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                      <span className="text-[11px] text-emerald-700 block">Doğru</span>
+                      <span className="text-lg font-extrabold text-emerald-700">{examReview.correctCount}</span>
+                    </div>
+                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-3">
+                      <span className="text-[11px] text-rose-700 block">Yanlış / Boş</span>
+                      <span className="text-lg font-extrabold text-rose-700">{examReview.wrongCount}</span>
+                    </div>
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
+                      <span className="text-[11px] text-ui-primary block">Başarı Puanı</span>
+                      <span className="text-lg font-extrabold text-ui-primary">
+                        {examReview.score !== undefined && examReview.score !== null ? `%${examReview.score}` : "-"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Soru Bazlı Karşılaştırma */}
+                  <div className="space-y-4">
+                    {examReview.questions.map((q, idx) => (
+                      <div
+                        key={q.id}
+                        className={`rounded-xl border p-4 space-y-2.5 ${
+                          q.isCorrect
+                            ? "border-emerald-200 bg-emerald-50/25"
+                            : "border-rose-200 bg-rose-50/25"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="text-xs sm:text-sm font-bold text-gray-900">
+                            {idx + 1}. {q.questionText}
+                          </p>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
+                              q.isCorrect
+                                ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                                : "bg-rose-100 text-rose-800 border-rose-200"
+                            }`}
+                          >
+                            {q.isCorrect ? "✓ Doğru" : q.selectedOptionIndex === null ? "Boş / Kayıt Yok" : "✕ Yanlış"}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {q.options.map((opt, optIdx) => {
+                            const isCorrectOpt = optIdx === q.correctOptionIndex;
+                            const isSelectedOpt = optIdx === q.selectedOptionIndex;
+                            let optClass = "bg-white border-gray-200 text-gray-700";
+                            if (isSelectedOpt && isCorrectOpt) {
+                              optClass = "bg-emerald-100 border-emerald-400 text-emerald-950 font-semibold";
+                            } else if (isSelectedOpt && !isCorrectOpt) {
+                              optClass = "bg-rose-100 border-rose-400 text-rose-950 font-semibold";
+                            } else if (isCorrectOpt) {
+                              optClass = "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold";
+                            }
+
+                            return (
+                              <div
+                                key={optIdx}
+                                className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${optClass}`}
+                              >
+                                <span>{opt}</span>
+                                <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-bold">
+                                  {isSelectedOpt && (
+                                    <span className={isCorrectOpt ? "text-emerald-800" : "text-rose-800"}>
+                                      {isCorrectOpt ? "✓ Adayın Cevabı" : "✕ Adayın Cevabı"}
+                                    </span>
+                                  )}
+                                  {!isSelectedOpt && isCorrectOpt && (
+                                    <span className="text-emerald-700">✓ Doğru Cevap</span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="px-6 py-3 border-t border-gray-200 bg-slate-50 flex justify-end">
+              <Button variant="primary" size="sm" onClick={() => setReviewModalOpen(false)}>
+                Kapat
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

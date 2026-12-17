@@ -4,7 +4,6 @@ import React, { useState, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/buttons/Button";
-import { RoleBadge } from "@/components/common/Badge";
 import { Role } from "@/types";
 
 function UserDetailContent({ params }: { params: Promise<{ id: string }> }) {
@@ -99,12 +98,6 @@ function UserDetailContent({ params }: { params: Promise<{ id: string }> }) {
             </svg>
           </button>
           <h1 className="text-2xl font-bold text-black">Kullanıcı Detayları</h1>
-          <RoleBadge role={user.role} />
-          {isSelf && (
-            <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-50 text-ui-primary border border-ui-outline-border">
-              Aktif Oturum
-            </span>
-          )}
         </div>
 
         {matchedApplicant && (
