@@ -714,3 +714,88 @@ Kod tabanı (44/44 Raw SQL, FastAPI servisleri, OCR modülü, testler ve Next.js
   - **Frontend (Next.js 16):** `@livekit/components-react`, `@livekit/components-styles`, `livekit-client` paketleriyle `/meetings/[id]/room` sayfasında iframe olmadan doğrudan Nexa arayüzü içinde kamera, mikrofon, ekran paylaşımı ve sohbet açılır.
 - **Artıları:** 3. parti giriş istemez, yüksek ücretsiz limit (5.000 dk/ay), native React bileşeni, rol bazlı oda yetkisi, açık kaynak self-host esnekliği.
 - **Eksileri:** Ücretsiz LiveKit Cloud hesabı açılması ve backend'e 1 token endpoint'i eklenmesi gerekir.
+
+
+---
+
+## 📌 Oturum 6: Tam Canlı Entegrasyon, Mock Temizliği, LiveKit Online Mülakat, Davet + Zorunlu KVKK, Sınav Cevap Analizi & Bağımsız Yorumlar
+- **Tarih:** 17 Aralık 2026
+- **Geliştiriciler:** Tolga Seymen (Frontend & Full-Stack Entegrasyon) & Senior Developer AI Assistant
+- **Odak Noktası:** Frontend'in tüm mock verilerden tamamen arındırılıp %100 canlı FastAPI + PostgreSQL ile çalıştırılması, LiveKit görüntülü mülakat entegrasyonu, aday davet linki + zorunlu ilk giriş KVKK pop-up akışı, sınav doğru/yanlış cevap karşılaştırması, bağımsız yorumlar ve kurumsal UI/UX iyileştirmeleri.
+
+---
+
+### 🎯 1. Tamamlanan Geliştirmeler
+
+1. **%100 Canlı Sistem & Mock Verilerin Tamamen Kaldırılması:**
+   - `frontend/src/data/mockData.ts` silindi; `MOCK_ACCOUNTS`, `sampleQuestions`, `switchAccount`, `mock-token-*` ve `isRemoteApiEnabled` fallback dalları tamamen kaldırıldı.
+   - **BFF Proxy `308 ↔ 307` Redirect & `401 Not authenticated` Düzeltmesi (`frontend/src/proxy.ts`, `frontend/src/lib/api.ts`):** Next.js `trailingSlash: false` ile FastAPI `@router.get("/")` arasındaki yönlendirme çakışması giderildi; koleksiyon kök yollarına (`/api/v1/users`, `/applicants`, `/exams`, `/evaluations`, `/interviews`) upstream rewrite sırasında `/` eklenerek `Authorization: Bearer` başlığının korunması sağlandı.
+   - **Ortak Ağ (LAN) Geliştirme Erişimi (`frontend/next.config.ts`):** `allowedDevOrigins` ayarı eklenerek yerel ağ üzerinden çoklu cihazla canlı test yapılması sağlandı.
+
+2. **Toast Bildirim Sistemi & Skeleton Loader'lar:**
+   - `frontend/src/context/ToastContext.tsx`: Sağ üst köşede otomatik kapanan (`success`, `error`, `warning`, `info`) toast bildirim sistemi eklendi; tüm `AuthContext` API mutasyonları görünür bildirimlere bağlandı.
+   - `frontend/src/components/ui/Skeleton.tsx` & `CrudList.tsx`: `Skeleton`, `TableSkeletonRows`, `DetailSkeleton`, `CardSkeleton` bileşenleri ve `AuthContext.isHydrating` durumuyla tüm tablo ve detay sayfalarına yükleme iskeletleri eklendi.
+
+3. **LiveKit Online Mülakat Altyapısı & Toplantı Detayları:**
+   - **Backend (`config.py`, `schemas/interview.py`, `api/v1/interviews.py`, `.env.example`):** `pyjwt` ile `POST /api/v1/interviews/{interview_id}/token` ucu eklendi. `ADMIN` ve `TEKNIK_SORUMLU` odaya moderatör (`roomAdmin: true`) olarak katılır; `ADAY` yalnızca kendi mülakatına girebilir. `TAMAMLANDI` veya `IPTAL` durumundaki odalara tüm roller için giriş engellenir (`400`).
+   - **Frontend (`frontend/src/app/room/[id]/page.tsx`, `room-chat.css`):** `@livekit/components-react` + `@livekit/components-styles` + `livekit-client` ile sistem içi canlı görüntülü görüşme odası kuruldu.
+     - Tüm LiveKit kontrol ve sohbet metinleri Türkçeleştirildi (**Mikrofon**, **Kamera**, **Ekran Paylaş**, **Tam Ekran / Küçült**, **Sohbet**, **Ayrıl**, **Sesi Başlat**, **Mesaj yazın...**).
+     - **Tam Ekran** butonu LiveKit alt kontrol çubuğuna (`Ekran Paylaş` sağına) eklendi.
+     - Sohbet paneli LiveKit koyu gri zemininde (`--lk-bg2`), gönderilenler sağda düz turkuaz (`--color-nexa-cyan-bright`) ve alınanlar solda düz açık gri/beyaz baloncuk olacak şekilde grup sohbeti tarzında biçimlendirildi.
+   - **Toplantı Detayları & Notlar (`/meetings/[id]`, `/tech-meetings/[id]`):** Görüşme bilgileri, düzenlenebilir **Toplantı Notları**, **Admin Ön Görüşme Notu**, **Admin & Teknik Sorumlu Değerlendirmeleri** ve **Genel / Admin / Teknik Sorumlu Puan Ortalamaları** tek sayfada toplandı.
+   - **Toplantı Tabloları (`meetings`, `tech-meetings`, `my-meetings`):** Gereksiz `ID` sütunu kaldırıldı; `✓` (Tamamla) ve `✕` (İptal) ikon butonları tooltip'li olarak `Görüşmeye Katıl` butonunun sağına alındı; tamamlanan/iptal edilen toplantılarda tüm rollerde oda katılım butonu pasif hale getirildi.
+
+4. **Aday Davet Linki (`/invite`) & Zorunlu İlk Giriş KVKK Pop-up'ı:**
+   - **Backend (`security.py`, `schemas/auth.py`, `auth_service.py`, `applicants.py`, `auth.py`):** Yeni DB tablosu gerektirmeden 7 gün geçerli `purpose="candidate_invite"` imzalı JWT ile `POST /api/v1/applicants/{id}/invite`, `GET /api/v1/auth/invite?token=...` ve `POST /api/v1/auth/invite/accept` uçları eklendi (hesap açılınca link tek kullanımlık olarak `409` döner).
+   - **Frontend (`/invite/page.tsx`, `candidate/page.tsx`, `KvkkModal.tsx`, `ClientLayout.tsx`, `Sidebar.tsx`, `profile/page.tsx`):**
+     - Admin `/candidate` ekranındaki **Form Gönder** (sabit genişlikte `Form Gönder` / `Gönderildi`) gerçek davet linkini üretip kopyalanabilir modalda sunar.
+     - Sidebar'dan `KVKK Onay Metni` sekmesi kaldırıldı; `kvkkApproved = false` olan her aday panele girdiğinde kapatılamayan zorunlu **KVKK Pop-up Modalı** açılır. Onaylanan metin `/profile` kartından salt-okunur görüntülenebilir.
+
+5. **Sınav Cevap Karşılaştırması (Doğru / Yanlış Analizi) & Aday Sınav Ekranı Düzeltmeleri:**
+   - `database/schema/01_init_schema.sql` (`exam_assignments.answers JSONB`), `database/queries/tests.sql` (`submit_exam_score` cevap kaydı + `get_assignment_review` + `e.question_count`) ve `GET /api/v1/exams/assignments/{assignment_id}/review` eklendi.
+   - Admin/Teknik Sorumlu aday detay → **Sınavlar** sekmesinde tamamlanan sınavlar için **"Cevapları İncele"** modalı (Toplam/Doğru/Yanlış/Başarı özeti + şık bazlı yeşil/kırmızı karşılaştırma) eklendi.
+   - Aday ekranında (`my-exams`) **Alınan Puan** sütunu kaldırıldı ve sabit `10` soru hatası yerine PostgreSQL'den gelen gerçek `question_count` gösterildi.
+   - Yeni sınav oluşturma (`exams/new`) ekranına belirgin 3 sütunlu **Sınav Ayarları Kartı** (Sınav Türü, Süre, Geçme Notu) eklendi; toplu sınav atama/kaldırmada tek özet toast gösterilecek şekilde düzenlendi.
+
+6. **Bağımsız Aday Yorumları (`applicant_comments`) & Sade 1–5 Değerlendirme Ölçeği:**
+   - `01_init_schema.sql` içine `applicant_comments` tablosu, `applicants.sql` içine `list_applicant_comments` / `insert_applicant_comment` sorguları ve `GET/POST /api/v1/applicants/{id}/comments` uçları eklendi.
+   - Aday detay → **Yorumlar** sekmesi puanlamadan bağımsız serbest yorum akışı ve ekleme formuna dönüştürüldü.
+   - Değerlendirme ekranlarında (`evaluation`, `evaluation/[id]`, `tech-evaluation`, `candidate/[id]`) 0–100 slider ve `Max Puan` alanları kaldırılıp sade **1–5 ölçek** standardına geçildi.
+
+7. **CV Yükleme (Aday) / CV İndirme & İsteğe Bağlı OCR Analizi (Admin & Teknik Sorumlu) + Kurumsal UI İnce Ayarları:**
+   - Aday paneline (`my-status`) **Özgeçmiş (CV) Dosyam** kartı (PDF/görsel yükleme, güncelleme, indirme) eklendi.
+   - Admin/Teknik Sorumlu aday detayında (`candidate/[id]`) CV yükleme kaldırıldı; 2×2 simetrik **Başvuru Durumu** (Düzenle modunda aktif `✓ Kabul Et` / `✕ Reddet` + atomik Kaydet/İptal) | **CV Durumu** (`CV İndir`) ve **Form Durumu** | **OCR Analizi** (`Görüntüle` — tıklandığında yüklenir) düzeni kuruldu.
+   - Header, Profil ve Kullanıcı Detay'daki tüm rol rozetleri, kral tacı/emojiler, `Aktif Oturum` ve yetki listesi kaldırıldı.
+   - `/users` sayfası teknik şart gereği yalnızca **Admin**, **Teknik Sorumlu** ve **`KABUL_EDILDI`** adayları gösterecek şekilde filtrelendi; çok kelimeli isim bölme (`İsim` / `Soyisim`) düzeltildi.
+   - `Sidebar` alt rota aktif vurgusu (`/exams/new`, `/candidate/new` vb.), `LoginForm` çıkış sonrası buton takılma düzeltmesi ve tüm tablolarda hafif gri zebra satır (`--color-table-stripe: #f5f7fa`) uygulandı.
+
+---
+
+### 🔥 2. YAKUP KARATAŞ'IN YAPMASI GEREKENLER (ÖNCELİK SIRASIYLA)
+
+1. **⚠️ ÖNEMLİ — OCR Analizi Optimizasyonu (`backend/app/ocr/unlimited_ocr_engine.py`, `cv_parser.py`, `preprocessor.py`):**
+   - **Hız & Performans:** PDF/görsel CV yükleme ve OCR işleme süresinin optimize edilmesi (büyük/çok sayfalı PDF'lerde gecikme ve bellek kullanımının azaltılması, SGLang / Transformers / PyMuPDF fallback geçişlerinde temiz timeout yönetimi).
+   - **Çıkarım Kalitesi (`CVParser`):** Türkçe ve İngilizce CV'lerde yetkinlik (`skills`), deneyim yılı (`experience_years`), telefon, konum ve eğitim çıkarım kurallarının iyileştirilmesi; Türkçe karakter (ğ, ü, ş, ı, ö, ç) ve çok sütunlu modern CV tasarımlarında metin bozulmalarının/yanlış eşleşmelerin giderilmesi.
+   - **Gerçek Model Doğrulaması:** Sunumda kullanılacak OCR modunun (`sglang` / `transformers` / `PyMuPDF` fallback) gerçek örnek CV dosyaları (hem metin tabanlı PDF hem taranmış görsel PDF/PNG) üzerinde canlı test edilip belgelenmesi.
+
+2. **Yeni Backend & DB Akışlarının Canlı Test Suite'e Eklenmesi (`backend/tests/test_database_flows.py`):**
+   - Yeni şema güncellemelerini (`python -m app.db.init_db`) kendi PostgreSQL ortamında uygulayıp şu yeni uçlar için `NEXA_TEST_DB=1` regresyon testlerinin eklenmesi:
+     - `exam_assignments.answers` kaydı + `GET /api/v1/exams/assignments/{id}/review` (doğru/yanlış sayımı + yetki kontrolü).
+     - `applicant_comments` tablosu + `GET/POST /api/v1/applicants/{id}/comments` (Admin/Teknik izinli, Aday 403).
+     - `POST /api/v1/applicants/{id}/invite`, `GET /api/v1/auth/invite`, `POST /api/v1/auth/invite/accept` (tek kullanımlık `409` kontrolü dahil).
+     - `POST /api/v1/interviews/{id}/token` (RBAC + `TAMAMLANDI`/`IPTAL` durumlarında `400` oda kilidi).
+
+3. **Açık Veritabanı Politikası:**
+   - Yinelenen sınav atamasına (`assign_exam_to_applicant`) izin verilip verilmeyeceğinin netleştirilmesi (istenirse `UNIQUE(exam_id, applicant_id)` kısıtı eklenmesi).
+
+---
+
+### 🧩 3. Geriye Kalan Küçük Düzeltmeler & Teslim / Sunum Hazırlığı
+
+1. **Küçük Konsol Uyarılarının Temizlenmesi (Frontend):**
+   - `NexaBrand.tsx` içindeki `logo-icon.svg` Next.js `<Image>` aspect-ratio uyarısının (`style={{ height: "auto" }}`) giderilmesi.
+   - İstenirse `frontend/next.config.ts` içindeki `partialPrefetching: true` kapatılarak dev modundaki `CLOSED writable stream` uyarısının susturulması.
+2. **ER Diyagramı Güncellemesi:**
+   - `nexa_er_diagram.drawio.xml` dosyasına yeni eklenen **`applicant_comments`** tablosunun ve **`exam_assignments.answers`** (JSONB) sütununun işlenmesi.
+3. **Canlı Demo & HTTPS Provasi:**
+   - Çoklu cihazda LiveKit kamera/mikrofon testi için `cloudflared tunnel --url http://localhost:3000` (veya `ngrok`) ile HTTPS üzerinden son uçtan uca demo provası yapılması (`ADMIN` → `ADAY (/invite + KVKK + CV + Sınav + Mülakat)` → `TEKNIK_SORUMLU (OCR + Cevap İnceleme + Değerlendirme + Yorum + Mülakat)` → `ADMIN (Kabul Et + Kullanıcılar + CSV Export)`).
