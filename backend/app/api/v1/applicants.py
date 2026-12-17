@@ -3,8 +3,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from app.api.deps import get_current_admin, get_current_evaluator, get_current_user
-from app.schemas.applicant import ApplicantCreate, ApplicantResponse, ApplicantUpdate, ApplicantUpdateStatus, PreInterviewNotesUpdate
+from app.schemas.applicant import (
+    ApplicantCommentCreate,
+    ApplicantCommentResponse,
+    ApplicantCreate,
+    ApplicantResponse,
+    ApplicantUpdate,
+    ApplicantUpdateStatus,
+    PreInterviewNotesUpdate,
+)
+from app.schemas.auth import CandidateInviteResponse
 from app.services.applicant_service import ApplicantService
+from app.services.auth_service import AuthService
 
 router = APIRouter()
 
@@ -44,3 +54,22 @@ async def approve_kvkk(applicant_id: UUID, current_user: Dict[str, Any] = Depend
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="You can approve only your own consent.")
     return await ApplicantService.approve_kvkk(str(applicant_id))
+
+
+@router.post("/{applicant_id}/invite", response_model=CandidateInviteResponse)
+async def create_applicant_invite(applicant_id: UUID, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
+    return await AuthService.create_candidate_invite(str(applicant_id))
+
+
+@router.get("/{applicant_id}/comments", response_model=List[ApplicantCommentResponse])
+async def list_applicant_comments(applicant_id: UUID, _: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
+    return await ApplicantService.list_comments(str(applicant_id))
+
+
+@router.post("/{applicant_id}/comments", response_model=ApplicantCommentResponse, status_code=status.HTTP_201_CREATED)
+async def create_applicant_comment(
+    applicant_id: UUID,
+    body: ApplicantCommentCreate,
+    current_user: Dict[str, Any] = Depends(get_current_evaluator),
+) -> Any:
+    return await ApplicantService.add_comment(str(applicant_id), body.comment, current_user)

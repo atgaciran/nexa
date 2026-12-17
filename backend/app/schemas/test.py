@@ -72,6 +72,7 @@ class ExamAssignmentResponse(ApiModel):
     exam_id: UUID
     exam_title: str
     exam_type: ExamType
+    question_count: Optional[int] = None
     applicant_id: UUID
     applicant_name: str
     status: AssignmentStatus
@@ -88,3 +89,30 @@ class ExamSolveResponse(ApiModel):
 
 class ExamSubmission(ApiModel):
     answers: Dict[UUID, int]
+
+
+class ExamReviewQuestion(ApiModel):
+    id: UUID
+    question_text: str
+    options: List[str]
+    correct_option_index: int
+    selected_option_index: Optional[int] = None
+    is_correct: bool = False
+    points: int = 10
+    sort_order: int = 0
+
+
+class ExamReviewResponse(ApiModel):
+    assignment_id: UUID
+    exam_id: UUID
+    exam_title: str
+    exam_type: ExamType
+    applicant_id: UUID
+    applicant_name: str
+    status: AssignmentStatus
+    score: Optional[float] = None
+    completed_at: Optional[datetime] = None
+    correct_count: int = 0
+    wrong_count: int = 0
+    total_questions: int = 0
+    questions: List[ExamReviewQuestion] = Field(default_factory=list)

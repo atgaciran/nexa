@@ -2,7 +2,13 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, status
 
-from app.core.security import create_access_token, get_password_hash, verify_password
+from app.core.security import (
+    create_access_token,
+    create_invite_token,
+    decode_invite_token,
+    get_password_hash,
+    verify_password,
+)
 from app.db.session import db
 from app.db.sql_loader import sql_registry
 from app.schemas.auth import PasswordUpdate, UserAdminUpdate, UserCreate, UserLogin, UserProfileUpdate
@@ -69,3 +75,70 @@ class AuthService:
         deleted = await db.fetch_one(sql_registry.get("delete_user"), user_id)
         if not deleted:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    @staticmethod
+    async def create_candidate_invite(applicant_id: str) -> Dict[str, Any]:
+        applicant = await db.fetch_one(sql_registry.get("get_applicant_by_id"), applicant_id)
+        if not applicant:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Applicant not found.")
+        existing_user = await db.fetch_one(sql_registry.get("get_user_by_email"), applicant["email"])
+        token = create_invite_token(str(applicant["id"]), applicant["email"], expires_days=7)
+        return {
+            "invite_token": token,
+            "invite_path": f"/invite?token={token}",
+            "email": applicant["email"],
+            "applicant_name": f"{applicant['first_name']} {applicant['last_name']}".strip(),
+            "expires_in_days": 7,
+            "already_registered": bool(existing_user),
+        }
+
+    @staticmethod
+    async def verify_candidate_invite(token: str) -> Dict[str, Any]:
+        payload = decode_invite_token(token)
+        if not payload or not payload.get("sub") or not payload.get("email"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Davet bağlantısı geçersiz veya süresi dolmuş.",
+            )
+        applicant = await db.fetch_one(sql_registry.get("get_applicant_by_id"), str(payload["sub"]))
+        if not applicant or applicant["email"].lower() != str(payload["email"]).lower():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Bu davet bağlantısına ait aday kaydı bulunamadı.",
+            )
+        existing_user = await db.fetch_one(sql_registry.get("get_user_by_email"), applicant["email"])
+        if existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu davet bağlantısı zaten kullanılmış. Giriş ekranından oturum açabilirsiniz.",
+            )
+        return {
+            "applicant_id": applicant["id"],
+            "applicant_name": f"{applicant['first_name']} {applicant['last_name']}".strip(),
+            "email": applicant["email"],
+            "applied_position": applicant["applied_position"],
+            "kvkk_approved": bool(applicant.get("kvkk_approved", False)),
+            "_applicant": applicant,
+        }
+
+    @staticmethod
+    async def accept_candidate_invite(token: str, password: str) -> Dict[str, Any]:
+        verified = await AuthService.verify_candidate_invite(token)
+        applicant = verified["_applicant"]
+        full_name = f"{applicant['first_name']} {applicant['last_name']}".strip()
+        user = await db.fetch_one(
+            sql_registry.get("create_user"),
+            full_name,
+            applicant["email"],
+            get_password_hash(password),
+            "ADAY",
+            applicant.get("applied_position"),
+            applicant.get("phone"),
+            None,
+            applicant.get("address"),
+            "Aday Havuzu",
+            None,
+        )
+        if not user:
+            raise HTTPException(status_code=500, detail="Candidate user could not be created.")
+        return {"access_token": create_access_token(user["id"]), "token_type": "bearer", "user": user}

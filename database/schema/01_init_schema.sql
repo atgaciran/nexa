@@ -96,9 +96,13 @@ CREATE TABLE IF NOT EXISTS exam_assignments (
     applicant_id UUID NOT NULL REFERENCES applicants(id) ON DELETE CASCADE,
     status exam_assignment_status NOT NULL DEFAULT 'BEKLIYOR',
     score NUMERIC(5,2),
+    answers JSONB NOT NULL DEFAULT '{}'::JSONB,
     assigned_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     completed_at TIMESTAMP WITH TIME ZONE
 );
+
+ALTER TABLE exam_assignments
+    ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{}'::JSONB;
 
 CREATE TABLE IF NOT EXISTS interviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -122,6 +126,16 @@ CREATE TABLE IF NOT EXISTS resumes_ocr (
     page_count INT NOT NULL DEFAULT 1,
     model_version VARCHAR(100) NOT NULL DEFAULT 'Unlimited-OCR-2',
     processing_time_sec NUMERIC (6,2),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS applicant_comments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    applicant_id UUID NOT NULL REFERENCES applicants(id) ON DELETE CASCADE,
+    author_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    author_name VARCHAR(150) NOT NULL,
+    author_role user_role NOT NULL,
+    comment TEXT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -39,6 +39,33 @@ def decode_access_token(token: str) -> Optional[dict]:
         payload = jwt.decode(
             token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
         )
+        if payload.get("purpose") == "candidate_invite":
+            return None
+        return payload
+    except jwt.PyJWTError:
+        return None
+
+
+def create_invite_token(applicant_id: str, email: str, expires_days: int = 7) -> str:
+    """Create a signed, time-limited JWT invite token for candidate onboarding."""
+    expire = datetime.utcnow() + timedelta(days=expires_days)
+    payload = {
+        "exp": expire,
+        "sub": str(applicant_id),
+        "email": email,
+        "purpose": "candidate_invite",
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_invite_token(token: str) -> Optional[dict]:
+    """Decode and validate a candidate onboarding invite JWT."""
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+        )
+        if payload.get("purpose") != "candidate_invite":
+            return None
         return payload
     except jwt.PyJWTError:
         return None

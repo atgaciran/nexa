@@ -63,3 +63,17 @@ class ApplicantResponse(ApplicantBase):
     ocr_raw_text: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+
+class ApplicantCommentCreate(ApiModel):
+    comment: str = Field(min_length=1, max_length=2000)
+
+
+class ApplicantCommentResponse(ApiModel):
+    id: UUID
+    applicant_id: UUID
+    author_id: Optional[UUID] = None
+    author_name: str
+    author_role: Literal["ADMIN", "TEKNIK_SORUMLU"]
+    comment: str
+    created_at: Optional[datetime] = None

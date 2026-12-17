@@ -38,3 +38,11 @@ class InterviewResponse(ApiModel):
     status: InterviewStatus
     notes: Optional[str] = None
     created_at: Optional[datetime] = None
+
+
+class InterviewTokenResponse(ApiModel):
+    token: str
+    server_url: str
+    room_name: str
+    participant_name: str
+    is_moderator: bool = False

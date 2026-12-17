@@ -317,3 +317,45 @@ id,
     ocr_raw_text,
     created_at,
     updated_at;
+
+
+-- Parametreler: $1=applicant_id
+-- name: list_applicant_comments
+
+SELECT
+    id,
+    applicant_id,
+    author_id,
+    author_name,
+    author_role,
+    comment,
+    created_at
+FROM applicant_comments
+WHERE applicant_id = $1
+ORDER BY created_at DESC;
+
+-- Parametreler: $1=applicant_id, $2=author_id, $3=author_name, $4=author_role, $5=comment
+-- name: insert_applicant_comment
+
+INSERT INTO applicant_comments (
+    applicant_id,
+    author_id,
+    author_name,
+    author_role,
+    comment
+)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4::user_role,
+    $5
+)
+RETURNING
+    id,
+    applicant_id,
+    author_id,
+    author_name,
+    author_role,
+    comment,
+    created_at;

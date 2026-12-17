@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
 from app.api.deps import get_current_admin, get_current_evaluator
-from app.schemas.test import ExamAssignmentCreate, ExamAssignmentResponse, ExamCreate, ExamDetailResponse, ExamResponse, ExamUpdate
+from app.schemas.test import ExamAssignmentCreate, ExamAssignmentResponse, ExamCreate, ExamDetailResponse, ExamResponse, ExamReviewResponse, ExamUpdate
 from app.services.test_service import TestService
 
 router = APIRouter()
@@ -20,6 +20,10 @@ async def create_exam(exam: ExamCreate, user: Dict[str, Any] = Depends(get_curre
 @router.get("/assignments", response_model=List[ExamAssignmentResponse])
 async def list_assignments(_: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
     return await TestService.list_assignments()
+
+@router.get("/assignments/{assignment_id}/review", response_model=ExamReviewResponse)
+async def get_assignment_review(assignment_id: UUID, _: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
+    return await TestService.get_assignment_review(str(assignment_id))
 
 @router.get("/{exam_id}", response_model=ExamDetailResponse)
 async def get_exam(exam_id: UUID, _: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:

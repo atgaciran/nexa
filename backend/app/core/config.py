@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     SGLANG_OCR_URL: str = "http://127.0.0.1:10000"
     OCR_MODEL_NAME: str = "baidu/Unlimited-OCR-2"
     UPLOAD_DIR: str = os.path.join("uploads", "cvs")
+
+    # LiveKit Online Video Interviews Configuration
+    LIVEKIT_URL: str = ""
+    LIVEKIT_API_KEY: str = ""
+    LIVEKIT_API_SECRET: str = ""
     
     @property
     def DATABASE_URL(self) -> str:

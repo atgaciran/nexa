@@ -86,7 +86,56 @@ class TestService:
         possible = sum(question.get("points", 0) for question in questions)
         earned = sum(question.get("points", 0) for question in questions if submission.answers.get(UUID(str(question["id"]))) == question.get("correct_option_index"))
         score = round((earned / possible) * 100, 2) if possible else 0
-        result = await db.fetch_one(sql_registry.get("submit_exam_score"), assignment_id, applicant_id, score)
+        answers_payload = {str(key): value for key, value in submission.answers.items()}
+        result = await db.fetch_one(
+            sql_registry.get("submit_exam_score"),
+            assignment_id,
+            applicant_id,
+            score,
+            answers_payload,
+        )
         if not result:
             raise HTTPException(status_code=409, detail="Exam could not be submitted.")
         return result
+
+    @staticmethod
+    async def get_assignment_review(assignment_id: str) -> Dict[str, Any]:
+        record = await db.fetch_one(sql_registry.get("get_assignment_review"), assignment_id)
+        if not record:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")
+        raw_answers = record.get("answers") or {}
+        answers = {str(k): v for k, v in raw_answers.items()} if isinstance(raw_answers, dict) else {}
+        reviewed_questions = []
+        correct_count = 0
+        for q in record.get("questions") or []:
+            qid = str(q["id"])
+            selected = answers.get(qid)
+            is_correct = selected is not None and int(selected) == int(q["correct_option_index"])
+            if is_correct:
+                correct_count += 1
+            reviewed_questions.append({
+                "id": q["id"],
+                "question_text": q["question_text"],
+                "options": q["options"],
+                "correct_option_index": q["correct_option_index"],
+                "selected_option_index": int(selected) if selected is not None else None,
+                "is_correct": is_correct,
+                "points": q.get("points", 10),
+                "sort_order": q.get("sort_order", 0),
+            })
+        total = len(reviewed_questions)
+        return {
+            "assignment_id": record["assignment_id"],
+            "exam_id": record["exam_id"],
+            "exam_title": record["exam_title"],
+            "exam_type": record["exam_type"],
+            "applicant_id": record["applicant_id"],
+            "applicant_name": record["applicant_name"],
+            "status": record["status"],
+            "score": record["score"],
+            "completed_at": record["completed_at"],
+            "correct_count": correct_count,
+            "wrong_count": max(total - correct_count, 0),
+            "total_questions": total,
+            "questions": reviewed_questions,
+        }

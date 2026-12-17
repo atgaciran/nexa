@@ -66,3 +66,19 @@ class ApplicantService:
         if not applicant:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate profile not found.")
         return applicant
+
+    @staticmethod
+    async def list_comments(applicant_id: str) -> List[Dict[str, Any]]:
+        return await db.fetch_all(sql_registry.get("list_applicant_comments"), applicant_id)
+
+    @staticmethod
+    async def add_comment(applicant_id: str, comment: str, user: Dict[str, Any]) -> Dict[str, Any]:
+        await ApplicantService.get_applicant_by_id(applicant_id)
+        return await db.fetch_one(
+            sql_registry.get("insert_applicant_comment"),
+            applicant_id,
+            str(user["id"]),
+            user["name"],
+            user["role"],
+            comment.strip(),
+        )

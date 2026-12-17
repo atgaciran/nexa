@@ -224,6 +224,7 @@ SELECT
     ea.exam_id,
     e.title AS exam_title,
     e.type AS exam_type,
+    e.question_count,
     ea.applicant_id,
     a.first_name || ' ' || a.last_name AS applicant_name,
     ea.status,
@@ -273,6 +274,7 @@ SELECT
     ea.exam_id,
     e.title AS exam_title,
     e.type AS exam_type,
+    e.question_count,
     ea.applicant_id,
     a.first_name || ' ' || a.last_name AS applicant_name,
     ea.status,
@@ -322,7 +324,7 @@ FROM exam_assignments ea
 JOIN exams e ON e.id = ea.exam_id
 WHERE ea.id = $1 AND ea.applicant_id = $2;
 
--- Parametreler: $1=assignment_id, $2=applicant_id, $3=score
+-- Parametreler: $1=assignment_id, $2=applicant_id, $3=score, $4=answers (JSONB)
 -- name: submit_exam_score
 
 WITH updated AS (
@@ -330,6 +332,7 @@ WITH updated AS (
     SET
         status = 'TAMAMLANDI',
         score = $3,
+        answers = COALESCE($4::jsonb, '{}'::jsonb),
         completed_at = CURRENT_TIMESTAMP
     WHERE id = $1
       AND applicant_id = $2
@@ -346,6 +349,7 @@ SELECT
     u.exam_id,
     e.title AS exam_title,
     e.type AS exam_type,
+    e.question_count,
     u.applicant_id,
     a.first_name || ' ' || a.last_name AS applicant_name,
     u.status,
@@ -355,3 +359,40 @@ SELECT
 FROM updated u
 JOIN exams e ON e.id = u.exam_id
 JOIN applicants a ON a.id = u.applicant_id;
+
+-- Parametreler: $1=assignment_id
+-- name: get_assignment_review
+
+SELECT
+    ea.id AS assignment_id,
+    ea.exam_id,
+    e.title AS exam_title,
+    e.type AS exam_type,
+    ea.applicant_id,
+    a.first_name || ' ' || a.last_name AS applicant_name,
+    ea.status,
+    ea.score,
+    ea.completed_at,
+    COALESCE(ea.answers, '{}'::jsonb) AS answers,
+    COALESCE(
+        (
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', q.id,
+                    'question_text', q.question_text,
+                    'options', q.options,
+                    'correct_option_index', q.correct_option_index,
+                    'points', q.points,
+                    'sort_order', q.sort_order
+                )
+                ORDER BY q.sort_order ASC
+            )
+            FROM exam_questions q
+            WHERE q.exam_id = e.id
+        ),
+        '[]'::jsonb
+    ) AS questions
+FROM exam_assignments ea
+JOIN exams e ON e.id = ea.exam_id
+JOIN applicants a ON a.id = ea.applicant_id
+WHERE ea.id = $1;

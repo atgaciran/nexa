@@ -68,3 +68,25 @@ class Token(ApiModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class CandidateInviteResponse(ApiModel):
+    invite_token: str
+    invite_path: str
+    email: EmailStr
+    applicant_name: str
+    expires_in_days: int = 7
+    already_registered: bool = False
+
+
+class CandidateInvitePreview(ApiModel):
+    applicant_id: UUID
+    applicant_name: str
+    email: EmailStr
+    applied_position: str
+    kvkk_approved: bool = False
+
+
+class CandidateInviteAccept(ApiModel):
+    token: str = Field(min_length=10)
+    password: str = Field(min_length=8, max_length=128)
