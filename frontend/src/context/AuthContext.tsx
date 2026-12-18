@@ -42,8 +42,9 @@ interface AuthContextType {
   addExam: (exam: Omit<Exam, 'id' | 'createdAt'>) => void;
   updateExam: (examId: string, updates: Partial<Exam>) => void;
   deleteExam: (examId: string) => void;
-  assignExamToApplicant: (examId: string, applicantId: string, options?: { silent?: boolean }) => void;
-  unassignExamFromApplicant: (examId: string, applicantId: string, options?: { silent?: boolean }) => void;
+  assignExamToApplicant: (examId: string, applicantId: string, options?: { silent?: boolean }) => Promise<boolean>;
+  reassignExamToApplicant: (examId: string, applicantId: string) => Promise<void>;
+  unassignExamFromApplicant: (examId: string, applicantId: string, options?: { silent?: boolean }) => Promise<boolean>;
   completeExam: (assignmentId: string, score: number) => void;
   addCriteria: (crit: Omit<EvaluationCriteria, 'id'>) => void;
   updateCriteria: (id: string, updates: Partial<EvaluationCriteria>) => void;
@@ -383,26 +384,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Sınav - Aday Atama (Admin)
-  const assignExamToApplicant = (examId: string, applicantId: string, options?: { silent?: boolean }) => {
-    if (examAssignments.some(ea => ea.examId === examId && ea.applicantId === applicantId)) return;
-    void api.assignExam(examId, applicantId)
+  const assignExamToApplicant = async (examId: string, applicantId: string, options?: { silent?: boolean }) => {
+    if (examAssignments.some(ea => ea.examId === examId && ea.applicantId === applicantId)) return false;
+    return api.assignExam(examId, applicantId)
       .then((created) => {
         setExamAssignments(prev => [created, ...prev]);
         setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, assignedExamsCount: (a.assignedExamsCount || 0) + 1 } : a));
         if (!options?.silent) toast.success('Sınav adaya atandı.');
+        return true;
       })
-      .catch((error) => reportApiError(error, 'Sınav ataması yapılamadı.'));
+      .catch((error) => {
+        reportApiError(error, 'Sınav ataması yapılamadı.');
+        return false;
+      });
   };
 
   // Sınav Atamasını Kaldırma (Admin)
-  const unassignExamFromApplicant = (examId: string, applicantId: string, options?: { silent?: boolean }) => {
-    void api.unassignExam(examId, applicantId)
+  const reassignExamToApplicant = async (examId: string, applicantId: string) => {
+    const created = await api.reassignExam(examId, applicantId);
+    setExamAssignments(prev => [created, ...prev]);
+    setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, assignedExamsCount: (a.assignedExamsCount || 0) + 1 } : a));
+  };
+
+  const unassignExamFromApplicant = async (examId: string, applicantId: string, options?: { silent?: boolean }) => {
+    return api.unassignExam(examId, applicantId)
       .then(() => {
-        setExamAssignments(prev => prev.filter(ea => !(ea.examId === examId && ea.applicantId === applicantId)));
+        setExamAssignments(prev => prev.filter(ea =>
+          ea.examId !== examId || ea.applicantId !== applicantId || ea.status === 'TAMAMLANDI'
+        ));
         setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, assignedExamsCount: Math.max(0, (a.assignedExamsCount || 1) - 1) } : a));
         if (!options?.silent) toast.info('Sınav ataması kaldırıldı.');
+        return true;
       })
-      .catch((error) => reportApiError(error, 'Sınav ataması kaldırılamadı.'));
+      .catch((error) => {
+        reportApiError(error, 'Sınav ataması kaldırılamadı.');
+        return false;
+      });
   };
 
   // Adayın Sınavı Tamamlaması (submitExam sonrası yerel state güncellemesi)
@@ -506,6 +523,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateExam,
         deleteExam,
         assignExamToApplicant,
+        reassignExamToApplicant,
         unassignExamFromApplicant,
         completeExam,
         addCriteria,

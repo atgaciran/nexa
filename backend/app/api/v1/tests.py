@@ -42,6 +42,10 @@ async def delete_exam(exam_id: UUID, _: Dict[str, Any] = Depends(get_current_adm
 async def assign_exam(assignment: ExamAssignmentCreate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
     return await TestService.assign_exam(assignment)
 
+@router.post("/reassign", response_model=ExamAssignmentResponse, status_code=status.HTTP_201_CREATED)
+async def reassign_exam(assignment: ExamAssignmentCreate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:
+    return await TestService.assign_exam(assignment, retry=True)
+
 @router.delete("/{exam_id}/assignments/{applicant_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def unassign_exam(exam_id: UUID, applicant_id: UUID, _: Dict[str, Any] = Depends(get_current_admin)) -> Response:
     await TestService.unassign_exam(str(exam_id), str(applicant_id))

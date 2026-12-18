@@ -10,6 +10,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 import httpx
+import jwt
 import pymupdf
 
 from app.core.config import settings
@@ -29,7 +30,7 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(db.pool, 'PostgreSQL connection failed')
         pool = db.pool
         self.conn = await pool.acquire()
-        transaction = self.conn.transaction()
+        transaction = self.conn.transaction(isolation='serializable')
         await transaction.start()
 
         @asynccontextmanager
@@ -137,10 +138,24 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('Python', result['ocrResult']['parsedData']['skills'])
                 self.assertEqual(result['ocrResult']['pageCount'], 1)
                 self.assertIn('Python', result['ocrResult']['rawText'])
+                self.assertEqual(result['ocrResult']['modelVersion'], 'PyMuPDF')
                 self.assertTrue(os.path.isfile(result['filePath']))
                 download = await self.client.get(f'/api/v1/ocr/download-cv/{self.applicant_id}', headers=self.headers())
                 self.assertEqual(download.status_code, 200)
                 self.assertEqual(download.content, content)
+                with pymupdf.open() as oversized_pdf:
+                    for _ in range(11):
+                        oversized_pdf.new_page()
+                    too_many_pages = oversized_pdf.tobytes()
+                for rejected, expected in (
+                    (too_many_pages, 413),
+                    (b'x' * (10 * 1024 * 1024 + 1), 413),
+                    (b'not a PDF', 422),
+                ):
+                    await self.request('POST', f'/ocr/upload-cv/{self.applicant_id}', expected=expected,
+                                       files={'file': ('resume.pdf', rejected, 'application/pdf')})
+                preserved = await self.client.get(f'/api/v1/ocr/download-cv/{self.applicant_id}', headers=self.headers())
+                self.assertEqual(preserved.content, content)
                 await self.request('GET', f'/ocr/download-cv/{self.applicant_id}', role='ADAY', expected=403)
                 await self.conn.execute('UPDATE resumes_ocr SET created_at=created_at - interval \'1 day\' WHERE id=$1', result['ocrResult']['id'])
                 newer = await self.request('POST', f'/ocr/upload-cv/{self.applicant_id}', files={'file': ('resume.pdf', content, 'application/pdf')})
@@ -149,6 +164,37 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(latest['id'], newer['ocrResult']['id'])
                 await self.request('POST', f'/ocr/upload-cv/{self.applicant_id}', expected=415, files={'file': ('bad.txt', b'test', 'text/plain')})
         await self.request('GET', f'/ocr/results/{uuid4()}', expected=404)
+
+    async def test_ocr_timeout_falls_back_for_text_and_preserves_cv_on_scan_failure(self):
+        import requests
+
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((72, 72), 'Python text CV')
+            text_pdf = pdf.tobytes()
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_image(page.rect, pixmap=pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 20, 20), False))
+            scanned_pdf = pdf.tobytes()
+        path = f'/ocr/upload-cv/{self.applicant_id}'
+        with tempfile.TemporaryDirectory(prefix='nexa-ocr-timeout-') as directory:
+            with patch.object(settings, 'UPLOAD_DIR', directory), patch.object(ocr_engine, 'mode', 'auto'), patch(
+                'app.ocr.unlimited_ocr_engine.requests.post', side_effect=requests.Timeout,
+            ) as remote:
+                result = await self.request('POST', path, files={'file': ('text.pdf', text_pdf, 'application/pdf')})
+                self.assertIn('Python', result['ocrResult']['rawText'])
+                self.assertEqual(result['ocrResult']['modelVersion'], 'PyMuPDF')
+                self.assertEqual(remote.call_args.kwargs['timeout'], (
+                    settings.OCR_CONNECT_TIMEOUT_SEC, settings.OCR_READ_TIMEOUT_SEC,
+                ))
+                await self.request('POST', path, expected=504,
+                                   files={'file': ('scan.pdf', scanned_pdf, 'application/pdf')})
+                remote.side_effect = requests.ConnectionError
+                await self.request('POST', path, expected=503,
+                                   files={'file': ('scan.pdf', scanned_pdf, 'application/pdf')})
+                latest = await self.request('GET', f'/ocr/results/{self.applicant_id}')
+                self.assertEqual(latest['id'], result['ocrResult']['id'])
+                download = await self.client.get(f'/api/v1/ocr/download-cv/{self.applicant_id}', headers=self.headers())
+                self.assertEqual(download.content, text_pdf)
 
     async def test_seed_is_idempotent(self):
         from app.db import seed_db
@@ -169,7 +215,8 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         for filename in ('auth.sql', 'ocr.sql', 'evaluations.sql', 'applicants.sql', 'tests.sql', 'interviews.sql'):
             content = (Path(__file__).resolve().parents[2] / 'database' / 'queries' / filename).read_text(encoding='utf-8')
             names.extend(re.findall(r'^--\s*name:\s*(\w+)\s*$', content, re.MULTILINE))
-        self.assertEqual(len(names), 44)
+        self.assertEqual(len(names), 47)
+        self.assertEqual(len(set(names)), len(names))
         for name in names:
             await self.conn.prepare(sql_registry.get(name))
         await self.conn.execute("UPDATE applicants SET status='KABUL_EDILDI' WHERE id=$1", self.applicant_id)
@@ -221,9 +268,89 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         answers = {item['id']: 1 for item in solved['questions']}
         submitted = await self.request('POST', f'/my-exams/{assignment["id"]}/submit', role='ADAY', json={'answers': answers})
         self.assertEqual(submitted['score'], 100)
+        review_path = f'/exams/assignments/{assignment["id"]}/review'
+        review = await self.request('GET', review_path, role='TEKNIK_SORUMLU')
+        self.assertEqual((review['correctCount'], review['wrongCount'], review['totalQuestions']), (2, 0, 2))
+        self.assertEqual({item['id']: item['selectedOptionIndex'] for item in review['questions']}, answers)
+        await self.request('GET', review_path, role='ADAY', expected=403)
         await self.request('POST', f'/my-exams/{assignment["id"]}/submit', role='ADAY', expected=409, json={'answers': answers})
+        await self.request('GET', f'/my-exams/{assignment["id"]}/solve', role='ADAY', expected=409)
+        payload = {'examId': key, 'applicantId': applicant['id']}
+        await self.request('POST', '/exams/assign', expected=409, json=payload)
+        await self.request('POST', '/exams/reassign', role='TEKNIK_SORUMLU', expected=403, json=payload)
+        await self.request('POST', '/exams/reassign', role='ADAY', expected=403, json=payload)
+        retry = await self.request('POST', '/exams/reassign', expected=201, json=payload)
+        self.assertNotEqual(retry['id'], assignment['id'])
+        await self.request('POST', '/exams/reassign', expected=409, json=payload)
+        await self.request('GET', f'/my-exams/{retry["id"]}/solve', role='ADAY')
         await self.request('DELETE', f'/exams/{key}/assignments/{applicant["id"]}', expected=204)
+        await self.request('GET', f'/my-exams/{retry["id"]}/solve', role='ADAY', expected=404)
+        await self.request('DELETE', f'/exams/{key}/assignments/{applicant["id"]}', expected=404)
+        original = await self.request('GET', review_path)
+        self.assertEqual(original['correctCount'], 2)
+        self.assertEqual(original['score'], 100)
+        current = await self.request('GET', f'/applicants/{applicant["id"]}')
+        self.assertEqual((current['assignedExamsCount'], current['completedExamsCount']), (1, 1))
         await self.request('DELETE', f'/exams/{key}', expected=204)
+
+    async def test_candidate_invite_preview_accept_and_reuse(self):
+        from app.core.security import create_invite_token
+
+        path = f'/applicants/{self.applicant_id}/invite'
+        await self.request('POST', path, role='TEKNIK_SORUMLU', expected=403)
+        invite = await self.request('POST', path)
+        token = invite['inviteToken']
+        preview = await self.client.get('/api/v1/auth/invite', params={'token': token})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()['applicantId'], str(self.applicant_id))
+        expired = create_invite_token(str(self.applicant_id), invite['email'], expires_days=-1)
+        response = await self.client.get('/api/v1/auth/invite', params={'token': expired})
+        self.assertEqual(response.status_code, 400)
+        payload = {'token': token, 'password': 'InviteTest2026!'}
+        accepted = await self.client.post('/api/v1/auth/invite/accept', json=payload)
+        self.assertEqual(accepted.status_code, 201, accepted.text)
+        self.assertEqual(accepted.json()['user']['role'], 'ADAY')
+        candidate = await self.client.get('/api/v1/my-status', headers={
+            'Authorization': f'Bearer {accepted.json()["accessToken"]}',
+        })
+        self.assertEqual(candidate.status_code, 200, candidate.text)
+        self.assertFalse(candidate.json()['kvkkApproved'])
+        reused = await self.client.post('/api/v1/auth/invite/accept', json=payload)
+        self.assertEqual(reused.status_code, 409, reused.text)
+
+    async def test_applicant_comments_access_and_persistence(self):
+        path = f'/applicants/{self.applicant_id}/comments'
+        for role in ('ADMIN', 'TEKNIK_SORUMLU'):
+            added = await self.request('POST', path, expected=201, role=role, json={'comment': f'Comment by {role}'})
+            self.assertEqual(added['authorRole'], role)
+        listed = await self.request('GET', path, role='TEKNIK_SORUMLU')
+        self.assertEqual({item['authorRole'] for item in listed}, {'ADMIN', 'TEKNIK_SORUMLU'})
+        await self.request('GET', path, expected=403, role='ADAY')
+        await self.request('POST', path, expected=403, role='ADAY', json={'comment': 'Forbidden'})
+
+    async def test_livekit_token_roles_and_closed_rooms(self):
+        applicant = await self.candidate_fixture()
+        payload = {'applicantId': applicant['id'], 'scheduledDate': '2027-01-15',
+                   'scheduledTime': '10:30:00', 'meetingLink': 'https://example.com/room'}
+        meeting = await self.request('POST', '/interviews/', expected=201, json=payload)
+        other = await self.request('POST', '/interviews/', expected=201,
+                                   json={**payload, 'applicantId': str(self.applicant_id)})
+        path = f'/interviews/{meeting["id"]}/token'
+        secret = 'local-test-key-only-with-at-least-32-characters'
+        with patch.multiple(settings, LIVEKIT_URL='', LIVEKIT_API_KEY='', LIVEKIT_API_SECRET=''):
+            await self.request('POST', path, expected=503)
+        with patch.multiple(settings, LIVEKIT_URL='wss://example.com', LIVEKIT_API_KEY='test-key',
+                            LIVEKIT_API_SECRET=secret):
+            for role in ('ADMIN', 'TEKNIK_SORUMLU', 'ADAY'):
+                result = await self.request('POST', path, role=role)
+                claims = jwt.decode(result['token'], secret, algorithms=['HS256'], issuer='test-key')
+                self.assertEqual(claims['video']['room'], f'nexa-interview-{meeting["id"]}')
+                self.assertEqual(claims['video']['roomAdmin'], role != 'ADAY')
+            await self.request('POST', f'/interviews/{other["id"]}/token', role='ADAY', expected=404)
+            for closed_status in ('TAMAMLANDI', 'IPTAL'):
+                await self.request('PATCH', f'/interviews/{meeting["id"]}/status', json={'status': closed_status})
+                for role in ('ADMIN', 'TEKNIK_SORUMLU', 'ADAY'):
+                    await self.request('POST', path, role=role, expected=400)
 
     async def test_interviews_schedule_filter_and_status(self):
         applicant = await self.candidate_fixture()
@@ -237,14 +364,20 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         updated = await self.request('PATCH', f'/interviews/{meeting["id"]}/status', json={'status': 'TAMAMLANDI', 'notes': 'Done'})
         self.assertEqual(updated['status'], 'TAMAMLANDI')
 
-    async def test_completed_assignment_removal_updates_both_counters(self):
-        """Completed assignment removal must decrement both applicant counters."""
-        await self.test_exam_assignment_solving_and_scoring()
-        row = await self.conn.fetchrow(
-            'SELECT assigned_exams_count,completed_exams_count FROM applicants WHERE email=$1',
-            self.users['ADAY']['email'],
-        )
-        self.assertEqual(tuple(row), (0, 0))
+    async def test_unassign_open_first_attempt(self):
+        applicant = await self.candidate_fixture()
+        exam = await self.request('POST', '/exams/', expected=201, json={'title': 'Pending', 'type': 'TEKNIK'})
+        payload = {'examId': exam['id'], 'applicantId': applicant['id']}
+        await self.request('POST', '/exams/reassign', expected=409, json=payload)
+        await self.request('POST', '/exams/assign', expected=201, json=payload)
+        await self.request('POST', '/exams/assign', expected=409, json=payload)
+        from asyncpg import UniqueViolationError
+        with self.assertRaises(UniqueViolationError):
+            async with self.conn.transaction():
+                await self.conn.fetchrow(sql_registry.get('assign_exam_to_applicant'), exam['id'], applicant['id'])
+        await self.request('DELETE', f'/exams/{exam["id"]}/assignments/{applicant["id"]}', expected=204)
+        current = await self.request('GET', f'/applicants/{applicant["id"]}')
+        self.assertEqual((current['assignedExamsCount'], current['completedExamsCount']), (0, 0))
 
     async def test_delete_exam_updates_counters_and_preserves_other_exams(self):
         applicant = await self.candidate_fixture()

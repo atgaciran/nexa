@@ -1,8 +1,6 @@
 import re
+import unicodedata
 from typing import Dict, Any, List, Optional
-import logging
-
-logger = logging.getLogger("nexa.ocr.parser")
 
 COMMON_SKILLS = [
     "Python", "FastAPI", "Django", "Flask", "PostgreSQL", "MySQL", "MongoDB", "Redis",
@@ -12,6 +10,14 @@ COMMON_SKILLS = [
     "Computer Vision", "OCR", "NLP", "Pandas", "NumPy", "Scikit-Learn", "REST API",
     "GraphQL", "Microservices", "CI/CD", "Passlib", "JWT", "Bcrypt", "OpenCV"
 ]
+
+PHONE_PATTERN = re.compile(r"(?<!\w)(?:(?:\+\d{1,3}|0)[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}(?!\w)")
+EXPERIENCE_PATTERNS = (
+    r"(\d+(?:[.,]\d+)?)\s*\+?\s*years?\s+(?:of\s+)?experience",
+    r"\bexperience\s*:\s*(\d+(?:[.,]\d+)?)\s*\+?\s*years?\b",
+    r"(\d+(?:[.,]\d+)?)\s*\+?\s*yıl(?:lık)?\s+(?:iş\s+)?(?:deneyim|tecrübe)",
+    r"\b(?:deneyim|tecrübe)\s*:\s*(\d+(?:[.,]\d+)?)\s*\+?\s*yıl\b",
+)
 
 
 class CVParser:
@@ -27,7 +33,7 @@ class CVParser:
 
     @staticmethod
     def extract_phone(text: str) -> Optional[str]:
-        match = re.search(r"(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}", text)
+        match = PHONE_PATTERN.search(text)
         return match.group(0) if match else None
 
     @staticmethod
@@ -43,18 +49,10 @@ class CVParser:
 
     @staticmethod
     def estimate_experience_years(text: str) -> Optional[float]:
-        # Search for patterns like "5 years of experience", "3+ years", etc.
-        patterns = [
-            r"(\d+(?:\.\d+)?)\s*\+?\s*years?\s+(?:of\s+)?experience",
-            r"experience\s*:\s*(\d+(?:\.\d+)?)\s*\+?\s*years?",
-        ]
-        for pat in patterns:
-            match = re.search(pat, text, re.IGNORECASE)
+        for pattern in EXPERIENCE_PATTERNS:
+            match = re.search(pattern, text, re.IGNORECASE)
             if match:
-                try:
-                    return float(match.group(1))
-                except ValueError:
-                    continue
+                return float(match.group(1).replace(",", "."))
         return None
 
     @staticmethod
@@ -63,23 +61,26 @@ class CVParser:
         Main entry point for extracting structured candidate details
         from the Unlimited-OCR raw text.
         """
-        email = CVParser.extract_email(raw_text)
-        phone = CVParser.extract_phone(raw_text)
-        skills = CVParser.extract_skills(raw_text)
-        experience_years = CVParser.estimate_experience_years(raw_text)
-
-        # Attempt to extract education keywords
-        education = []
-        for line in raw_text.splitlines():
-            line_str = line.strip()
-            if any(term in line_str.lower() for term in ["university", "bachelor", "master", "phd", "degree", "bs in", "ms in"]):
-                education.append(line_str)
+        text = unicodedata.normalize("NFKC", raw_text)
+        location = re.search(
+            r"^[ \t]*(?:[-*#]+[ \t]*)?(?:location|city|konum|şehir)[ \t]*:[ \t]*([^\n|]{1,150})",
+            text, re.IGNORECASE | re.MULTILINE,
+        )
+        education = [
+            line.strip() for line in text.splitlines()
+            if re.search(
+                r"\b(?:university|bachelor|master|phd|degree|bs in|ms in)\b"
+                r"|\b(?:üniversite\w*|lisans|doktora|ön lisans)\b",
+                line, re.IGNORECASE,
+            )
+        ]
 
         return {
-            "email": email,
-            "phone": phone,
-            "skills": skills,
-            "experience_years": experience_years,
+            "email": CVParser.extract_email(text),
+            "phone": CVParser.extract_phone(text),
+            "location": location.group(1).strip() if location else None,
+            "skills": CVParser.extract_skills(text),
+            "experience_years": CVParser.estimate_experience_years(text),
             "education": education[:5],  # Top 5 references
             "raw_text_length": len(raw_text),
         }

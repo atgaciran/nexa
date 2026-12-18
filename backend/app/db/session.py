@@ -60,12 +60,12 @@ class DatabasePool:
             return [dict(record) for record in records]
 
     @asynccontextmanager
-    async def transaction(self):
+    async def transaction(self, *, isolation: Optional[str] = None):
         """Keep related statements on one connection and roll back on failure."""
         if not self.pool:
             raise RuntimeError("Database pool is not connected.")
         async with self.pool.acquire() as connection:
-            async with connection.transaction():
+            async with connection.transaction(isolation=isolation):
                 yield connection
 
     async def fetch_one(self, query: str, *args: Any) -> Optional[Dict[str, Any]]:

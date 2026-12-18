@@ -304,6 +304,11 @@ export const api = {
     }).then(toAssignment),
   unassignExam: (examId: string, applicantId: string) =>
     request<void>(`/exams/${examId}/assignments/${applicantId}`, { method: 'DELETE' }),
+  reassignExam: (examId: string, applicantId: string) =>
+    request<ApiExamAssignment>('/exams/reassign', {
+      method: 'POST',
+      body: JSON.stringify({ examId, applicantId }),
+    }).then(toAssignment),
   getExamForSolving: (assignmentId: string) =>
     request<{
       assignmentId: string;

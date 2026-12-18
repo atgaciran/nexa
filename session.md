@@ -6,6 +6,19 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ## CURRENT SQL TASK OWNERSHIP (supersedes older general checklist)
 
+### 19 Aralık 2026 — Oturum 6 doğrulaması ve sınav ek hakkı
+
+- Yerel nexa_db üzerinde exam_assignments.answers ve applicant_comments değişiklikleri uygulandı. Güncel 47 sorgunun hazırlanması, davet, bağımsız yorumlar, sınav cevabı inceleme ve LiveKit oda yetkileri PostgreSQL testlerine dahil edildi.
+- Adayın varsayılan sınav hakkı bir deneme. Admin, tamamlanan bir denemenin ardından aday detayındaki Ek Hak Ver işlemiyle yeni bir deneme açabilir. Önceki cevaplar ve puan korunur. Eşzamanlı ilk atama ve ek hak taleplerinde PostgreSQL yalnız bir işlemin başarılı olmasına izin verdi.
+- Sınav SQL güncellemesi tamamlandı. uq_exam_assignments_open_attempt koşullu benzersiz indeksi şemaya ve yerel nexa_db veritabanına uygulandı. unassign_exam_from_applicant yalnızca açık denemeleri kaldırıyor ve atanmış sınav sayısını güncelliyor. Bitmiş denemelerin puanı, cevapları ve tamamlanan sınav sayısı korunuyor. SQL ve API regresyonları dahil 24 test ile Next.js production derlemesi geçti.
+- Başka bir mevcut veritabanı eski şemadaysa `01_init_schema.sql` içindeki `answers` sütununu ekleyen ALTER TABLE, `applicant_comments` tablosunu oluşturan CREATE TABLE ve açık deneme indeksini oluşturan CREATE UNIQUE INDEX bloklarını uygulayın. Mevcut enum'lar nedeniyle başlangıç şemasının tamamını mevcut veritabanında tekrar çalıştırmayın. İndeks eklenmeden önce aynı aday ve sınav için birden fazla açık deneme varsa kayıtları inceleyin.
+- OCR yüklemesi 10 MiB, 10 PDF sayfası ve 16 megapiksel ile sınırlı. Metin PDF yedeği model alanına PyMuPDF kaydeder. Taranmış belge model gerektirir. SGLang bağlantı/okuma sınırları 3 ve 45 saniye. Yapay zekâ modeliyle gerçek tarama testi açık.
+- LiveKit ayarları backend/.env üzerinden okunuyor. Gerçek, salt okunur LiveKit RoomService doğrulaması 200 döndü. İki izole Edge oturumunda admin ve aday gerçek odaya katıldı, sentetik kamera ve mikrofon akışları çift yönlü alındı. Görüşme kapatıldıktan sonra aday için yeni oda token'ı 400 döndü. Bu prova iki tarayıcı oturumuyla aynı makinede yapıldı.
+- Next.js production derlemesi ve geçici PostgreSQL veritabanıyla gerçek Next.js proxy → FastAPI HTTP provası geçti. Provada admin aday ve davet oluşturdu, aday KVKK onayı verip PDF yükledi ve sınavı tamamladı, admin ek hak verdi, teknik sorumlu eski cevapları inceleyip yorum ekledi.
+- Güncel ER diyagramı nexa_er_diagram.drawio.xml dosyasında. 10 tablo ve 13 yabancı anahtar güncel DDL ile karşılaştırıldı.
+- Adminin Ek Hak Ver işlemi ve teknik sorumlunun salt okunur cevap inceleme ekranı production tarayıcı provasında doğrulandı.
+- Tek açık teknik doğrulama, Tolga'ya devir: CUDA destekli OCR ortamında Unlimited-OCR-2'yi çalıştır ve Nexa üzerinden örnek taranmış PDF ile PNG yükleyerek gerçek model çıktısını doğrula. Önce PyTorch'un CUDA aygıtında bir tensör işlemi yapabildiğini kontrol et. Ardından metni, ayrıştırılan alanları, gerçek model etiketini ve işlem süresini kaydet. Yerel PyMuPDF doğrulaması tamamlandı. Geliştirme makinesindeki CUDA paket indirmesi ilerlemediği için GPU ve gerçek model çalışması doğrulanmadı.
+
 ### 16 Aralık 2026 — Tolga sorgularının canlı kontrolü ve backend devamı
 
 #### Manuel düzeltmeler sonrası backend tamamlaması

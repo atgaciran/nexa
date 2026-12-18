@@ -241,27 +241,19 @@ ORDER BY ea.assigned_at DESC;
 
 WITH deleted AS (
     DELETE FROM exam_assignments
-    WHERE exam_id = $1 AND applicant_id = $2
-    RETURNING id, status
+    WHERE exam_id = $1
+      AND applicant_id = $2
+      AND status <> 'TAMAMLANDI'
+    RETURNING id
 ),
 updated_applicant AS (
     UPDATE applicants
     SET
-     assigned_exams_count = GREATEST(
-        assigned_exams_count - (
-            SELECT COUNT(*)::int
-            FROM deleted
+        assigned_exams_count = GREATEST(
+            assigned_exams_count - (SELECT COUNT(*)::int FROM deleted),
+            0
         ),
-        0
-    ),
-    completed_exams_count = GREATEST(
-        completed_exams_count - (
-            SELECT COUNT(*)::int
-            FROM deleted
-            WHERE status = 'TAMAMLANDI'
-        ),
-        0
-    )
+        updated_at = CURRENT_TIMESTAMP
     WHERE id = $2 AND EXISTS (SELECT 1 FROM deleted)
 )
 SELECT id FROM deleted;

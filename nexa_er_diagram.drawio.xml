@@ -1,0 +1,79 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="nexa-schema" name="Nexa PostgreSQL ER">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1560" pageHeight="1040">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="users" value="&lt;b&gt;users&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;UQ  email&lt;br&gt;role · user_role" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="460" y="50" width="290" height="127" as="geometry"/>
+        </mxCell>
+        <mxCell id="applicants" value="&lt;b&gt;applicants&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;UQ  email&lt;br&gt;status · applicant_status&lt;br&gt;assigned_exams_count&lt;br&gt;completed_exams_count" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="460" y="510" width="290" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="evaluation_criteria" value="&lt;b&gt;evaluation_criteria&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  created_by → users&lt;br&gt;category · criteria_category" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="50" y="50" width="290" height="127" as="geometry"/>
+        </mxCell>
+        <mxCell id="evaluations" value="&lt;b&gt;evaluations&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  applicant_id → applicants&lt;br&gt;FK  criteria_id → evaluation_criteria&lt;br&gt;FK  evaluator_id → users&lt;br&gt;score / max_score" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="50" y="300" width="290" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="applicant_comments" value="&lt;b&gt;applicant_comments&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  applicant_id → applicants&lt;br&gt;FK  author_id → users&lt;br&gt;author_role · user_role&lt;br&gt;comment · TEXT&lt;br&gt;created_at" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="50" y="630" width="290" height="199" as="geometry"/>
+        </mxCell>
+        <mxCell id="interviews" value="&lt;b&gt;interviews&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  applicant_id → applicants&lt;br&gt;FK  interviewer_id → users&lt;br&gt;status · interview_status&lt;br&gt;meeting_link" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="460" y="300" width="290" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="resumes_ocr" value="&lt;b&gt;resumes_ocr&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  applicant_id → applicants&lt;br&gt;raw_text · TEXT&lt;br&gt;parsed_data · JSONB" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="460" y="790" width="290" height="151" as="geometry"/>
+        </mxCell>
+        <mxCell id="exams" value="&lt;b&gt;exams&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  created_by → users&lt;br&gt;type · exam_type&lt;br&gt;question_count" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="870" y="50" width="290" height="151" as="geometry"/>
+        </mxCell>
+        <mxCell id="exam_questions" value="&lt;b&gt;exam_questions&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  exam_id → exams&lt;br&gt;options · JSONB&lt;br&gt;correct_option_index" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="1260" y="50" width="290" height="151" as="geometry"/>
+        </mxCell>
+        <mxCell id="exam_assignments" value="&lt;b&gt;exam_assignments&lt;/b&gt;&lt;hr&gt;PK  id · UUID&lt;br&gt;FK  exam_id → exams&lt;br&gt;FK  applicant_id → applicants&lt;br&gt;status · exam_assignment_status&lt;br&gt;score&lt;br&gt;answers · JSONB" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=12;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="870" y="510" width="290" height="199" as="geometry"/>
+        </mxCell>
+        <mxCell id="evaluation_criteria-created_by" value="created_by" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;" edge="1" parent="1" source="evaluation_criteria" target="users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="evaluations-applicant_id" value="applicant_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="evaluations" target="applicants">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="evaluations-criteria_id" value="criteria_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;" edge="1" parent="1" source="evaluations" target="evaluation_criteria">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="evaluations-evaluator_id" value="evaluator_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;" edge="1" parent="1" source="evaluations" target="users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="applicant_comments-applicant_id" value="applicant_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="applicant_comments" target="applicants">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="applicant_comments-author_id" value="author_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;" edge="1" parent="1" source="applicant_comments" target="users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="interviews-applicant_id" value="applicant_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="interviews" target="applicants">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="interviews-interviewer_id" value="interviewer_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;" edge="1" parent="1" source="interviews" target="users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="resumes_ocr-applicant_id" value="applicant_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="resumes_ocr" target="applicants">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="exams-created_by" value="created_by" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERzeroToOne;endFill=0;" edge="1" parent="1" source="exams" target="users">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="exam_questions-exam_id" value="exam_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="exam_questions" target="exams">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="exam_assignments-exam_id" value="exam_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="exam_assignments" target="exams">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="exam_assignments-applicant_id" value="applicant_id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERzeroToMany;startFill=0;endArrow=ERmandOne;endFill=0;" edge="1" parent="1" source="exam_assignments" target="applicants">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

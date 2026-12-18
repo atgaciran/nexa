@@ -1,14 +1,25 @@
 import base64
-import os
-import time
 import logging
-from typing import List, Tuple
+from typing import List, NamedTuple
 import requests
 import pymupdf  # PyMuPDF for fallback text extraction
 
 from app.core.config import settings
 
 logger = logging.getLogger("nexa.ocr.unlimited_ocr")
+
+
+class OCRUnavailableError(RuntimeError):
+    pass
+
+
+class OCRTimeoutError(OCRUnavailableError):
+    pass
+
+
+class OCRExtraction(NamedTuple):
+    text: str
+    model_version: str
 
 
 class UnlimitedOCREngine:
@@ -27,9 +38,8 @@ class UnlimitedOCREngine:
         self._local_model = None
         self._local_tokenizer = None
 
-    def _call_sglang_server(self, image_paths: List[str]) -> Tuple[str, float]:
+    def _call_sglang_server(self, image_paths: List[str]) -> OCRExtraction:
         """Sends document page images to SGLang server as per Unlimited-OCR specification."""
-        t0 = time.time()
         url = f"{self.sglang_url}/v1/chat/completions"
         content = []
 
@@ -58,52 +68,54 @@ class UnlimitedOCREngine:
             url,
             json=payload,
             headers={"Content-Type": "application/json"},
-            timeout=120
+            timeout=(settings.OCR_CONNECT_TIMEOUT_SEC, settings.OCR_READ_TIMEOUT_SEC),
         )
         resp.raise_for_status()
         data = resp.json()
         raw_text = data["choices"][0]["message"]["content"]
-        duration = round(time.time() - t0, 2)
-        return raw_text, duration
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            raise OCRUnavailableError("The OCR model returned no text.")
+        return OCRExtraction(raw_text, self.model_name)
 
-    def _call_fallback_extractor(self, image_paths: List[str], original_file: str = "") -> Tuple[str, float]:
+    def _call_fallback_extractor(self, image_paths: List[str], original_file: str = "") -> OCRExtraction:
         """
         Fast fallback parser using PyMuPDF text & structure extraction
         when SGLang server or heavy model is not running.
         """
-        t0 = time.time()
         extracted_pages = []
 
-        if original_file and os.path.exists(original_file) and original_file.lower().endswith(".pdf"):
-            doc = pymupdf.open(original_file)
+        if not original_file or not original_file.lower().endswith(".pdf"):
+            raise OCRUnavailableError("Image CVs require an available OCR model.")
+        with pymupdf.open(original_file) as doc:
             for i, page in enumerate(doc):
-                page_text = page.get_text()
-                extracted_pages.append(f"<PAGE>\n# Page {i + 1}\n\n{page_text}")
-            doc.close()
-        else:
-            for i, p in enumerate(image_paths):
-                extracted_pages.append(f"<PAGE>\n# Page {i + 1} (Processed from image: {os.path.basename(p)})")
+                page_text = page.get_text(sort=True).strip()
+                if page_text:
+                    extracted_pages.append(f"<PAGE>\n# Page {i + 1}\n\n{page_text}")
+        if not extracted_pages:
+            raise OCRUnavailableError("Scanned CVs require an available OCR model.")
 
-        raw_text = "\n\n".join(extracted_pages)
-        duration = round(time.time() - t0, 2)
-        return raw_text, duration
+        return OCRExtraction("\n\n".join(extracted_pages), "PyMuPDF")
 
-    def parse_document(self, image_paths: List[str], original_file: str = "") -> Tuple[str, float]:
+    def parse_document(self, image_paths: List[str], original_file: str = "") -> OCRExtraction:
         """
         Main entry point to perform OCR parsing on prepared document page images.
         """
         if not image_paths:
             raise ValueError("No images provided for OCR parsing.")
 
-        if self.mode == "sglang":
+        if self.mode != "transformers":
             try:
-                logger.info(f"Invoking Unlimited-OCR via SGLang server at {self.sglang_url}...")
                 return self._call_sglang_server(image_paths)
-            except Exception as e:
-                logger.warning(f"SGLang server call failed: {e}. Falling back to local extractor.")
-                return self._call_fallback_extractor(image_paths, original_file)
+            except (requests.RequestException, OCRUnavailableError, KeyError, IndexError, TypeError) as exc:
+                logger.warning("SGLang unavailable (%s). Trying PDF text extraction.", type(exc).__name__)
+                try:
+                    return self._call_fallback_extractor(image_paths, original_file)
+                except OCRUnavailableError:
+                    if isinstance(exc, requests.Timeout):
+                        raise OCRTimeoutError("The OCR model did not respond in time.") from exc
+                    raise
 
-        elif self.mode == "transformers":
+        else:
             try:
                 import torch
                 from transformers import AutoModel, AutoTokenizer
@@ -121,23 +133,14 @@ class UnlimitedOCREngine:
                     if torch.cuda.is_available():
                         self._local_model = self._local_model.cuda()
 
-                t0 = time.time()
                 text, _ = self._local_model.infer_multi(
                     self._local_tokenizer, image_files=image_paths
                 )
-                duration = round(time.time() - t0, 2)
-                return text, duration
+                if not isinstance(text, str) or not text.strip():
+                    raise OCRUnavailableError("The OCR model returned no text.")
+                return OCRExtraction(text, self.model_name)
             except Exception as e:
                 logger.warning(f"Transformers local inference failed: {e}. Falling back to local extractor.")
                 return self._call_fallback_extractor(image_paths, original_file)
-
-        else:
-            # Auto or development mode
-            logger.info("Using automated OCR pipeline (testing SGLang or fallback)...")
-            try:
-                return self._call_sglang_server(image_paths)
-            except Exception:
-                return self._call_fallback_extractor(image_paths, original_file)
-
 
 ocr_engine = UnlimitedOCREngine()

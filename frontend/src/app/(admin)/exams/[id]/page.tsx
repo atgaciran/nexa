@@ -90,6 +90,9 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const assignedApplicantIds = new Set(
     examAssignments.filter((ea) => ea.examId === exam.id).map((ea) => ea.applicantId)
   );
+  const openApplicantIds = new Set(
+    examAssignments.filter((ea) => ea.examId === exam.id && ea.status !== "TAMAMLANDI").map((ea) => ea.applicantId)
+  );
 
   const unassignedApplicants = applicants.filter((a) => {
     if (assignedApplicantIds.has(a.id)) return false;
@@ -99,7 +102,7 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
   });
 
   const assignedApplicants = applicants.filter((a) => {
-    if (!assignedApplicantIds.has(a.id)) return false;
+    if (!openApplicantIds.has(a.id)) return false;
     const matchFirst = !rightFirstName || a.firstName.toLowerCase().includes(rightFirstName.toLowerCase());
     const matchLast = !rightLastName || a.lastName.toLowerCase().includes(rightLastName.toLowerCase());
     return matchFirst && matchLast;
@@ -117,24 +120,22 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
     );
   };
 
-  const handleAssignSelected = () => {
+  const handleAssignSelected = async () => {
     if (selectedToAssign.length === 0) return;
-    const count = selectedToAssign.length;
-    selectedToAssign.forEach((appId) => assignExamToApplicant(exam.id, appId, { silent: true }));
+    const ids = selectedToAssign;
     setSelectedToAssign([]);
-    toast.success(
-      count === 1 ? "1 adaya sınav atandı." : `${count} adaya sınav atandı.`
-    );
+    const results = await Promise.all(ids.map((appId) => assignExamToApplicant(exam.id, appId, { silent: true })));
+    const count = results.filter(Boolean).length;
+    if (count) toast.success(`${count} adaya sınav atandı.`);
   };
 
-  const handleUnassignSelected = () => {
+  const handleUnassignSelected = async () => {
     if (selectedToUnassign.length === 0) return;
-    const count = selectedToUnassign.length;
-    selectedToUnassign.forEach((appId) => unassignExamFromApplicant(exam.id, appId, { silent: true }));
+    const ids = selectedToUnassign;
     setSelectedToUnassign([]);
-    toast.info(
-      count === 1 ? "1 adayın sınav ataması kaldırıldı." : `${count} adayın sınav ataması kaldırıldı.`
-    );
+    const results = await Promise.all(ids.map((appId) => unassignExamFromApplicant(exam.id, appId, { silent: true })));
+    const count = results.filter(Boolean).length;
+    if (count) toast.info(`${count} adayın açık sınav hakkı kaldırıldı.`);
   };
 
   const startEditing = () => {

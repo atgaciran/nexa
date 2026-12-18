@@ -26,6 +26,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
     currentUser,
     currentRole,
     examAssignments,
+    reassignExamToApplicant,
     interviews,
     isHydrating,
   } = useAuth();
@@ -62,6 +63,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [examReview, setExamReview] = useState<ExamReview | null>(null);
   const [isLoadingReview, setIsLoadingReview] = useState(false);
+  const [reassigningExamId, setReassigningExamId] = useState<string | null>(null);
 
   // Bağımsız Yorumlar State (Admin & Teknik Sorumlu)
   const [comments, setComments] = useState<ApplicantComment[]>([]);
@@ -129,6 +131,19 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   }
 
   const candidateExams = examAssignments.filter((ea) => ea.applicantId === applicant.id);
+
+  const grantExamRetake = async (examId: string) => {
+    if (!window.confirm("Adaya ek bir sınav hakkı verilsin mi?")) return;
+    setReassigningExamId(examId);
+    try {
+      await reassignExamToApplicant(examId, applicant.id);
+      toast.success("Adaya ek sınav hakkı verildi.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Ek sınav hakkı verilemedi.");
+    } finally {
+      setReassigningExamId(null);
+    }
+  };
   const candidateMeetings = interviews.filter((i) => i.applicantId === applicant.id);
 
   const handleSaveProfile = () => {
@@ -685,6 +700,18 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                             className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-ui-primary border border-blue-200 font-bold text-[11px] cursor-pointer whitespace-nowrap"
                           >
                             Cevapları İncele
+                          </button>
+                        )}
+                        {currentRole === "ADMIN" && ex.status === "TAMAMLANDI" &&
+                          candidateExams.find((attempt) => attempt.examId === ex.examId)?.id === ex.id &&
+                          !candidateExams.some((attempt) => attempt.examId === ex.examId && attempt.status !== "TAMAMLANDI") && (
+                          <button
+                            type="button"
+                            onClick={() => void grantExamRetake(ex.examId)}
+                            disabled={reassigningExamId !== null}
+                            className="text-ui-primary font-bold hover:underline disabled:opacity-50"
+                          >
+                            {reassigningExamId === ex.examId ? "Atanıyor…" : "Ek Hak Ver"}
                           </button>
                         )}
                         <button

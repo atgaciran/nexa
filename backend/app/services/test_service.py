@@ -1,6 +1,7 @@
 from typing import Any, Dict, List
 from uuid import UUID
 
+from asyncpg import ForeignKeyViolationError, SerializationError, UniqueViolationError
 from fastapi import HTTPException, status
 from app.db.session import db
 from app.db.sql_loader import sql_registry
@@ -50,8 +51,26 @@ class TestService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found.")
 
     @staticmethod
-    async def assign_exam(assignment: ExamAssignmentCreate) -> Dict[str, Any]:
-        return await db.fetch_one(sql_registry.get("assign_exam_to_applicant"), assignment.exam_id, assignment.applicant_id)
+    async def assign_exam(assignment: ExamAssignmentCreate, *, retry: bool = False) -> Dict[str, Any]:
+        try:
+            async with db.transaction(isolation="serializable") as connection:
+                attempts = await connection.fetch(
+                    sql_registry.get("list_applicant_assignments"), assignment.applicant_id,
+                )
+                attempts = [row for row in attempts if row["exam_id"] == assignment.exam_id]
+                if retry:
+                    if not attempts or any(row["status"] != "TAMAMLANDI" for row in attempts):
+                        raise HTTPException(status_code=409, detail="A retake requires a completed exam and no open attempt.")
+                elif attempts:
+                    raise HTTPException(status_code=409, detail="This exam has already been assigned. Use the retake action after completion.")
+                assigned = await connection.fetchrow(
+                    sql_registry.get("assign_exam_to_applicant"), assignment.exam_id, assignment.applicant_id,
+                )
+                return dict(assigned)
+        except (SerializationError, UniqueViolationError) as exc:
+            raise HTTPException(status_code=409, detail="The assignment changed. Refresh and try again.") from exc
+        except ForeignKeyViolationError as exc:
+            raise HTTPException(status_code=404, detail="Exam or applicant not found.") from exc
 
     @staticmethod
     async def list_assignments() -> List[Dict[str, Any]]:
@@ -61,7 +80,7 @@ class TestService:
     async def unassign_exam(exam_id: str, applicant_id: str) -> None:
         deleted = await db.fetch_one(sql_registry.get("unassign_exam_from_applicant"), exam_id, applicant_id)
         if not deleted:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")
+            raise HTTPException(status_code=404, detail="No open exam attempt found.")
 
     @staticmethod
     async def list_applicant_assignments(applicant_id: str) -> List[Dict[str, Any]]:
@@ -69,6 +88,9 @@ class TestService:
 
     @staticmethod
     async def get_exam_for_solving(assignment_id: str, applicant_id: str) -> Dict[str, Any]:
+        assignments = await TestService.list_applicant_assignments(applicant_id)
+        if any(str(item["id"]) == assignment_id and item["status"] == "TAMAMLANDI" for item in assignments):
+            raise HTTPException(status_code=409, detail="This exam attempt has already been completed.")
         record = await db.fetch_one(sql_registry.get("get_exam_with_questions"), assignment_id, applicant_id)
         if not record:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam assignment not found.")

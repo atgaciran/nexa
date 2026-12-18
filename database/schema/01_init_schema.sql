@@ -200,6 +200,10 @@ CREATE INDEX IF NOT EXISTS idx_exam_assignments_applicant_id ON exam_assignments
 
 CREATE INDEX IF NOT EXISTS idx_exam_assignments_exam_id ON exam_assignments(exam_id);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_assignments_open_attempt
+    ON exam_assignments(exam_id, applicant_id)
+    WHERE status <> 'TAMAMLANDI';
+
 CREATE INDEX IF NOT EXISTS idx_interviews_applicant_id ON interviews(applicant_id);
 
 CREATE INDEX IF NOT EXISTS idx_interviews_scheduled_datetime ON interviews(scheduled_date, scheduled_time);
