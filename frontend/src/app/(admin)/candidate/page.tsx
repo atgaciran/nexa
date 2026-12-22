@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CrudHeader from "@/components/crud/CrudHeader";
 import CrudHeaderActions from "@/components/crud/CrudHeaderActions";
@@ -49,6 +49,20 @@ export default function AdminCandidatesPage() {
   const [cvResult, setCvResult] = useState<{
     query: NonNullable<typeof cvQuery>; items: Applicant[]; error?: string;
   } | null>(null);
+  const [tableVisit, setTableVisit] = useState(0);
+
+  const clearCvFilters = useCallback(() => {
+    setCvFilters(EMPTY_CV_FILTERS);
+    setExperienceUnit("years");
+    setCvQuery(null);
+    setCvResult(null);
+  }, []);
+
+  // Cached pages keep their state when hidden. Start the candidate list fresh on return.
+  useLayoutEffect(() => () => {
+    clearCvFilters();
+    setTableVisit((visit) => visit + 1);
+  }, [clearCvFilters]);
 
   useEffect(() => {
     if (!cvQuery) return;
@@ -216,17 +230,14 @@ export default function AdminCandidatesPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" disabled={isFiltering}>Filtreleri Uygula</Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => {
-            setCvFilters(EMPTY_CV_FILTERS);
-            setExperienceUnit("years");
-            setCvQuery(null);
-          }}>Temizle</Button>
+          <Button type="button" variant="outline" size="sm" onClick={clearCvFilters}>Temizle</Button>
           {isFiltering && <span role="status" className="text-xs">CV sonuçları yükleniyor...</span>}
           {activeResult?.error && <span role="alert" className="text-xs text-red-700">{activeResult.error}</span>}
         </div>
       </form>
 
       <CrudList
+        key={tableVisit}
         data={rows}
         serverPaginated={cvQuery !== null}
         isLoading={cvQuery ? isFiltering : undefined}

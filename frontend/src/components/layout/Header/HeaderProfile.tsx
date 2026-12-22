@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -10,6 +10,8 @@ export default function HeaderProfile() {
   const { currentUser, logout } = useAuth();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => () => setIsDropdownOpen(false), []);
 
   // Dışarı tıklandığında menüyü kapat
   useEffect(() => {
@@ -23,6 +25,7 @@ export default function HeaderProfile() {
   }, []);
 
   const handleLogout = () => {
+    setIsDropdownOpen(false);
     logout();
     router.push("/");
   };
