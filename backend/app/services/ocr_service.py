@@ -34,8 +34,10 @@ def process_document(source, extension: str, target_dir: str):
             staged_file, os.path.join(staging, "pages"),
         )
         extraction = ocr_engine.parse_document(pages, original_file=staged_file)
+        layout_text = DocumentPreprocessor.extract_pdf_layout_text(staged_file) if extension == ".pdf" else ""
+        parsed_data = CVParser.parse_cv_text(extraction.text, layout_text)
         os.replace(staged_file, file_path)
-    return file_path, page_count, extraction, round(perf_counter() - started_at, 2)
+    return file_path, page_count, extraction, parsed_data, round(perf_counter() - started_at, 2)
 
 
 class OCRService:
@@ -48,7 +50,7 @@ class OCRService:
 
         target_dir = os.path.join(settings.UPLOAD_DIR, f"applicant_{applicant_id}")
         try:
-            file_path, page_count, extraction, duration = await to_thread.run_sync(
+            file_path, page_count, extraction, parsed_data, duration = await to_thread.run_sync(
                 process_document, file.file, extension, target_dir, limiter=ocr_limiter,
             )
         except (DocumentLimitError, Image.DecompressionBombError) as exc:
@@ -61,7 +63,6 @@ class OCRService:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         await db.execute(sql_registry.get("update_applicant_cv_path"), applicant_id, file_path)
-        parsed_data = CVParser.parse_cv_text(extraction.text)
         ocr_result = await db.fetch_one(
             sql_registry.get("insert_ocr_result"),
             applicant_id,

@@ -48,6 +48,17 @@ class DocumentPreprocessor:
             source.seek(0)
 
     @staticmethod
+    def extract_pdf_layout_text(file_path: str) -> str:
+        """Recover the reading order of native PDF text blocks."""
+        with pymupdf.open(file_path) as doc:
+            return "\n".join(
+                block[4]
+                for page in doc
+                for block in page.get_text("blocks", sort=True)
+                if block[6] == 0
+            )
+
+    @staticmethod
     def prepare_document_pages(file_path: str, output_dir: str) -> List[str]:
         """
         Converts the document at file_path to page_1.jpg, page_2.jpg, ...

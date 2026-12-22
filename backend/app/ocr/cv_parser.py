@@ -37,14 +37,26 @@ WORK_HEADINGS = {
     "is ve staj deneyimi", "staj deneyimleri", "staj deneyimi", "stajlar", "mesleki deneyim",
     "profesyonel deneyim",
 }
+SKILL_HEADINGS = {
+    "skills", "technical skills", "core skills", "professional skills", "core competencies",
+    "skills and tools", "competencies", "beceri", "beceriler", "teknik beceriler",
+    "yetenekler", "yetkinlikler", "teknik yetkinlikler", "bilgisayar becerileri",
+}
+EDUCATION_HEADINGS = {
+    "education", "academic background", "academic qualifications", "educational background",
+    "egitim", "egitim bilgileri", "ogrenim", "ogrenim bilgileri", "akademik gecmis",
+}
 OTHER_HEADINGS = {
     "about", "about me", "summary", "profile", "objective", "hakkimda", "ozet", "profil",
-    "education", "academic background", "egitim", "egitim bilgileri", "projects", "projeler",
-    "skills", "technical skills", "beceriler", "teknik beceriler", "yetkinlikler",
+    "projects", "projeler", "contact", "contact information", "iletisim", "iletisim bilgileri",
     "certificates", "certifications", "sertifikalar", "languages", "yabanci dil", "diller",
     "references", "referanslar", "links", "baglantilar", "volunteering",
     "volunteer experience", "gonullu calismalar", "gonulluluk", "achievements", "basarilar",
-}
+} | SKILL_HEADINGS | EDUCATION_HEADINGS
+EDUCATION_TERM = re.compile(
+    r"\b(?:universit\w*|college|polytechnic|bachelor\w*|master\w*|ph\.?d|degree|"
+    r"bs in|ms in|lisans|doktora|lisesi|yuksekokul\w*)\b"
+)
 MONTH_NAMES = (
     ("january", "jan", "ocak", "oca"),
     ("february", "feb", "subat", "sub"),
@@ -86,6 +98,49 @@ def clean_cv_text(value: str) -> str:
 
 def heading_name(line: str) -> str:
     return fold_tr(line.strip(" \t#*:–—-")).strip()
+
+
+def section_lines(text: str, headings: set[str]) -> list[str]:
+    lines = []
+    in_section = False
+    for line in text.splitlines():
+        title, separator, content = line.partition(":")
+        heading = heading_name(title)
+        if heading in WORK_HEADINGS | OTHER_HEADINGS:
+            in_section = heading in headings
+            if in_section and separator and content.strip():
+                lines.append(content.strip())
+        elif line.lstrip().startswith("#"):
+            in_section = False
+        elif in_section and line.strip():
+            lines.append(line.strip())
+    return lines
+
+
+def listed_skills(text: str) -> dict[str, str]:
+    skills = {}
+    for line in section_lines(text, SKILL_HEADINGS):
+        _, separator, items = line.partition(":")
+        if separator and re.search(r"[A-Za-z]", items) and not items.startswith("//"):
+            line = items
+        for item in re.split(r"[,;|•▪●]|\s+/\s+|(?<=\bC)/(?=C[+#])", line, flags=re.I):
+            skill = re.sub(r"^\d+[.)]\s+", "", item.strip(" \t-*–—")).strip()
+            if (0 < len(skill) <= 80 and len(skill.split()) <= 8
+                    and not re.search(r"@|://", skill) and any(char.isalpha() for char in skill)):
+                skills.setdefault(fold_tr(skill), skill)
+    return skills
+
+
+def education_entries(text: str) -> list[str]:
+    entries = {}
+    for line in section_lines(text, EDUCATION_HEADINGS):
+        entry = line.strip(" \t-*•")
+        normalized = fold_tr(entry)
+        if (any(char.isalpha() for char in entry)
+                and not DATE_RANGE.fullmatch(normalized)
+                and not re.match(r"^(?:gpa|cgpa|ortalama|not ortalamasi)\b", normalized)):
+            entries.setdefault(normalized, entry)
+    return list(entries.values())
 
 
 def month_index(value: str) -> int:
@@ -152,13 +207,13 @@ class CVParser:
         return match.group(0) if match else None
 
     @staticmethod
-    def extract_skills(text: str) -> List[str]:
+    def extract_skills(text: str, layout_text: str = "") -> List[str]:
+        skills = listed_skills(layout_text) or listed_skills(text)
+        if skills:
+            return sorted(skills.values(), key=fold_tr)
         found_skills = set()
-        text_lower = text.lower()
         for skill in COMMON_SKILLS:
-            # Case insensitive whole word boundary check
-            pattern = rf"\b{re.escape(skill.lower())}\b"
-            if re.search(pattern, text_lower):
+            if re.search(rf"(?<!\w){re.escape(skill)}(?!\w)", text, re.IGNORECASE):
                 found_skills.add(skill)
         return sorted(list(found_skills))
 
@@ -203,30 +258,31 @@ class CVParser:
         return None
 
     @staticmethod
-    def parse_cv_text(raw_text: str) -> Dict[str, Any]:
+    def parse_cv_text(raw_text: str, layout_text: str = "") -> Dict[str, Any]:
         """
         Main entry point for extracting structured candidate details
         from the Unlimited-OCR raw text.
         """
         text = clean_cv_text(raw_text)
-        experience_years = CVParser.estimate_experience_years(text)
-        education = [
-            line.strip() for line in text.splitlines()
-            if re.search(
-                r"\b(?:university|bachelor|master|phd|degree|bs in|ms in)\b"
-                r"|\b(?:üniversite\w*|lisans|doktora|ön lisans)\b",
-                line, re.IGNORECASE,
-            )
-        ]
+        layout_text = clean_cv_text(layout_text)
+        experience_years = CVParser.estimate_experience_years(layout_text)
+        if experience_years is None:
+            experience_years = CVParser.estimate_experience_years(text)
+        education = education_entries(layout_text) or education_entries(text)
+        if not education and not section_lines(text, EDUCATION_HEADINGS):
+            education = list(dict.fromkeys(
+                line.strip() for line in text.splitlines()
+                if EDUCATION_TERM.search(fold_tr(line)) and heading_name(line) not in EDUCATION_HEADINGS
+            ))
 
         return {
             "email": CVParser.extract_email(text),
             "phone": CVParser.extract_phone(text),
-            "location": CVParser.extract_location(text),
-            "skills": CVParser.extract_skills(text),
+            "location": CVParser.extract_location(layout_text) or CVParser.extract_location(text),
+            "skills": CVParser.extract_skills(text, layout_text),
             "experience_years": experience_years,
             "experience_months": round(experience_years * 12) if experience_years is not None else None,
-            "education": education[:5],  # Top 5 references
+            "education": education,
             "raw_text_length": len(raw_text),
         }
 

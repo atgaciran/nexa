@@ -199,14 +199,21 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
 
     async def test_deepseek_upload_uses_original_file_and_handles_provider_timeout(self):
         with pymupdf.open() as pdf:
-            pdf.new_page()
+            page = pdf.new_page()
+            page.insert_text((50, 35), "Cankaya / Ankara")
+            page.insert_text((50, 70), "Skills")
+            page.insert_text((290, 90), "C#, Python")
+            page.insert_text((50, 90), "Project Management")
+            page.insert_text((50, 130), "Education")
+            page.insert_text((50, 155), "Example Polytechnic")
+            page.insert_text((50, 200), "Work Experience")
+            page.insert_text((50, 225), "Intern, August 2024 - September 2024")
             content = pdf.tobytes()
         response = MagicMock()
         response.__enter__.return_value = response
         response.status_code = 200
         response.json.return_value = {"pages": [{
-            "text": "## Çankaya / Ankara\n<｜ref｜>Python<｜/ref｜><｜box｜>[[1, 2, 3, 4]]<｜/box｜>\n"
-                    "İŞ VE STAJ DENEYİMLERİ\nT3 Vakfı\nAğustos 2024 - Eylül 2024",
+            "text": "<｜ref｜>Python<｜/ref｜><｜box｜>[[1, 2, 3, 4]]<｜/box｜>\nExample Polytechnic",
         }]}
         path = f'/ocr/upload-cv/{self.applicant_id}'
         with tempfile.TemporaryDirectory() as directory, patch.multiple(
@@ -221,7 +228,8 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
             record = result['ocrResult']
             self.assertEqual(record['modelVersion'], 'DeepSeek OCR')
             self.assertEqual(record['parsedData']['location'], 'Ankara')
-            self.assertEqual(record['parsedData']['skills'], ['Python'])
+            self.assertEqual(record['parsedData']['skills'], ['C#', 'Project Management', 'Python'])
+            self.assertEqual(record['parsedData']['education'], ['Example Polytechnic'])
             self.assertEqual(record['parsedData']['experience_months'], 1)
             filters = {'location': 'Ankara', 'min_experience': 1 / 12, 'search': 'fixture-'}
             found = await self.request('GET', '/applicants/', params=filters)
@@ -244,8 +252,8 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         candidate = await self.candidate_fixture()
         insert = sql_registry.get('insert_ocr_result')
         await self.conn.fetchrow(insert, candidate['id'], 'Cloud AWS certification', {
-            'location': 'İstanbul, Türkiye', 'skills': ['Python', 'Docker'],
-            'experience_years': 5, 'education': ['Example University'],
+            'location': 'İstanbul, Türkiye', 'skills': ['Python', 'Docker', 'Takım Çalışması', 'C#'],
+            'experience_years': 5, 'education': ['Örnek Üniversitesi'],
         }, 1, 'Test OCR', 1)
         older = await self.conn.fetchrow(insert, self.applicant_id, 'Cloud AWS certification', {
             'location': 'İstanbul', 'skills': ['Python', 'Docker'], 'experience_years': 5,
@@ -257,14 +265,15 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         await self.conn.fetchrow(insert, self.applicant_id, 'Cloud AWS certification', {
             'location': 'Ankara', 'skills': ['Python'], 'experience_years': 2,
         }, 1, 'Test OCR', 1)
-        filters = {'location': 'istanbul', 'skills': 'python, Docker', 'min_experience': 3,
-                   'education': 'example university', 'cv_text': 'AWS certification', 'limit': 1}
+        filters = {'location': 'istanbul', 'skills': 'python, Docker, takim calismasi, C#', 'min_experience': 3,
+                   'education': 'ornek universitesi', 'cv_text': 'AWS certification', 'limit': 1}
         rows = await self.request('GET', '/applicants/', params=filters)
         self.assertEqual([row['id'] for row in rows], [candidate['id']])
         self.assertEqual(await self.request('GET', '/applicants/', params={**filters, 'offset': 1}), [])
         await self.request('GET', '/applicants/', params=filters, role='ADAY', expected=403)
         excluded = await self.request('GET', '/applicants/', params={**filters, 'min_experience': 6})
         self.assertEqual(excluded, [])
+        self.assertEqual(await self.request('GET', '/applicants/', params={**filters, 'skills': 'C'}), [])
 
     async def test_seed_is_idempotent(self):
         from app.db import seed_db

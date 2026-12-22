@@ -57,3 +57,35 @@ class CVParserTests(unittest.TestCase):
     def test_education_dates_do_not_count(self):
         parsed = CVParser.parse_cv_text("Education\n2019-2025\nProjects\n2020-2028")
         self.assertIsNone(parsed["experience_years"])
+
+    def test_native_layout_recovers_skills_from_columns(self):
+        ocr = (
+            "Skills\nTeamwork\nLanguages\nEnglish\nLinks\n"
+            "C, C#, Python, Java\nProject Management\nTeamwork"
+        )
+        native = (
+            "Skills\nTeamwork\nC, C#, Python, Java\nProject Management\nteamwork\n"
+            "Languages\nEnglish\nLinks\nhttps://example.com"
+        )
+        parsed = CVParser.parse_cv_text(ocr, native)
+        self.assertEqual(parsed["skills"], ["C", "C#", "Java", "Project Management", "Python", "Teamwork"])
+        self.assertEqual(parsed["raw_text_length"], len(ocr))
+
+    def test_ocr_education_uses_section_and_skills_keep_punctuation(self):
+        parsed = CVParser.parse_cv_text(
+            "## Hakkımda\nBaşka Üniversite bünyesinde kulüp mentoru\n"
+            "## EĞITIM\nAğustos 2022 – Devam Ediyor\nBilgisayar Mühendisliği\n"
+            "Örnek Üniversitesi\nOrtalama: 3.34\n"
+            "## TEKNİK BECERİLER: C/C++, C#, .NET, CI/CD\n"
+            "• Takım Çalışması\n## PROJELER\nBir örnek proje"
+        )
+        self.assertEqual(parsed["education"], ["Bilgisayar Mühendisliği", "Örnek Üniversitesi"])
+        self.assertEqual(parsed["skills"], [".NET", "C", "C#", "C++", "CI/CD", "Takım Çalışması"])
+
+    def test_contact_and_experience_fall_back_to_ocr_without_native_fields(self):
+        parsed = CVParser.parse_cv_text(
+            "## Çankaya / Ankara\n## Experience\nIntern, August 2024 - September 2024",
+            "Skills\nPython",
+        )
+        self.assertEqual(parsed["location"], "Ankara")
+        self.assertEqual(parsed["experience_months"], 1)

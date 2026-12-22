@@ -79,7 +79,8 @@ FROM
             SELECT 1
             FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(cv.parsed_data -> 'skills') = 'array'
                 THEN cv.parsed_data -> 'skills' ELSE '[]'::jsonb END) AS actual(skill)
-            WHERE lower(actual.skill) = lower(wanted.skill)
+            WHERE lower(translate(actual.skill, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
+                = lower(translate(wanted.skill, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
         )
     ))
     AND ($8::double precision IS NULL OR CASE WHEN jsonb_typeof(cv.parsed_data -> 'experience_years') = 'number'
@@ -88,7 +89,10 @@ FROM
         SELECT 1
         FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(cv.parsed_data -> 'education') = 'array'
             THEN cv.parsed_data -> 'education' ELSE '[]'::jsonb END) AS entry(text)
-        WHERE strpos(lower(entry.text), lower($9)) > 0
+        WHERE strpos(
+            lower(translate(entry.text, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu')),
+            lower(translate($9, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
+        ) > 0
     ))
     AND ($10::text IS NULL OR strpos(lower(cv.raw_text), lower($10)) > 0)
     ORDER BY a.created_at DESC, a.id DESC

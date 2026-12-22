@@ -637,6 +637,17 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                         </div>
                       )}
 
+                      {Array.isArray(ocrResult.parsedData.education) && ocrResult.parsedData.education.length > 0 && (
+                        <div>
+                          <p className="font-bold text-gray-700 mb-1.5">Eğitim</p>
+                          <ul className="list-disc space-y-1 pl-4 text-gray-700">
+                            {ocrResult.parsedData.education.map((entry, index) => (
+                              <li key={`${entry}-${index}`}>{entry}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-gray-700">
                         {ocrResult.parsedData.phone && (
                           <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
