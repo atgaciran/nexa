@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, use, useEffect, useRef, useState } from "react";
+import React, { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import "@livekit/components-styles";
@@ -10,6 +10,8 @@ import ClientLayout from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/buttons/Button";
 import { CardSkeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
+import { useToast } from "@/context/ToastContext";
 import { api } from "@/lib/api";
 
 interface RoomSession {
@@ -20,10 +22,18 @@ interface RoomSession {
   isModerator: boolean;
 }
 
+function formatDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
   const { currentRole, interviews } = useAuth();
+  const { lang } = useLanguage();
+  const toast = useToast();
 
   const [session, setSession] = useState<RoomSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +43,174 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
   const [controlBarHost, setControlBarHost] = useState<HTMLElement | null>(null);
   const roomContainerRef = useRef<HTMLDivElement | null>(null);
 
+  // Video kayıt state & refs
+  const [isRecording, setIsRecording] = useState(false);
+  const [isUploadingRecording, setIsUploadingRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [savedRecordingsCount, setSavedRecordingsCount] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const activeStreamsRef = useRef<MediaStream[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const recordStartTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const timer = window.setInterval(() => {
+      setRecordingSeconds(Math.floor((Date.now() - recordStartTimeRef.current) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isRecording]);
+
+  const cleanupRecordingStreams = useCallback(() => {
+    activeStreamsRef.current.forEach((stream) => {
+      stream.getTracks().forEach((track) => track.stop());
+    });
+    activeStreamsRef.current = [];
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+  }, []);
+
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.stop();
+    }
+    setIsRecording(false);
+  }, []);
+
+  const startRecording = useCallback(async () => {
+    if (isRecording || isUploadingRecording) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      toast.error("Tarayıcınız ekran/toplantı video kaydını desteklemiyor.");
+      return;
+    }
+
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 24, max: 30 } },
+        audio: true,
+        // @ts-expect-error Chromium-only hint to preselect current meeting tab
+        preferCurrentTab: true,
+      });
+
+      const streamsToCleanup: MediaStream[] = [displayStream];
+      const tracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
+
+      // Sekme sesi + mikrofon sesini mümkünse tek akışta birleştir
+      let micStream: MediaStream | null = null;
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamsToCleanup.push(micStream);
+      } catch {
+        // Mikrofon izni yoksa sadece sekme sesiyle devam et
+      }
+
+      const displayAudioTracks = displayStream.getAudioTracks();
+      const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
+
+      if (displayAudioTracks.length > 0 && micAudioTracks.length > 0) {
+        const audioCtx = new AudioContext();
+        audioContextRef.current = audioCtx;
+        const destination = audioCtx.createMediaStreamDestination();
+        audioCtx.createMediaStreamSource(new MediaStream(displayAudioTracks)).connect(destination);
+        audioCtx.createMediaStreamSource(new MediaStream(micAudioTracks)).connect(destination);
+        tracks.push(...destination.stream.getAudioTracks());
+      } else if (displayAudioTracks.length > 0) {
+        tracks.push(...displayAudioTracks);
+      } else if (micAudioTracks.length > 0) {
+        tracks.push(...micAudioTracks);
+      }
+
+      activeStreamsRef.current = streamsToCleanup;
+      const combinedStream = new MediaStream(tracks);
+
+      const preferredMimeTypes = [
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ];
+      const supportedMimeType = preferredMimeTypes.find((type) =>
+        MediaRecorder.isTypeSupported(type)
+      );
+
+      const recorder = supportedMimeType
+        ? new MediaRecorder(combinedStream, { mimeType: supportedMimeType })
+        : new MediaRecorder(combinedStream);
+
+      recordedChunksRef.current = [];
+      recordStartTimeRef.current = Date.now();
+      setRecordingSeconds(0);
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          recordedChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const duration = Math.max(1, Math.round((Date.now() - recordStartTimeRef.current) / 1000));
+        const chunks = recordedChunksRef.current;
+        recordedChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+        cleanupRecordingStreams();
+
+        if (chunks.length === 0) return;
+
+        const mimeType = recorder.mimeType || "video/webm";
+        const blob = new Blob(chunks, { type: mimeType });
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const fileName = `mulakat-kaydi-${stamp}.webm`;
+
+        setIsUploadingRecording(true);
+        try {
+          await api.uploadInterviewRecording(resolvedParams.id, blob, fileName, duration);
+          setSavedRecordingsCount((prev) => prev + 1);
+          toast.success("Toplantı video kaydı sunucuya ve veritabanına kaydedildi.");
+        } catch (uploadErr) {
+          toast.error(
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Video kaydı yüklenirken hata oluştu."
+          );
+        } finally {
+          setIsUploadingRecording(false);
+        }
+      };
+
+      // Kullanıcı tarayıcı çubuğundan paylaşımı durdurursa kaydı da sonlandırıp yükle
+      displayStream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (recorder.state !== "inactive") {
+          recorder.stop();
+        }
+      });
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(1000);
+      setIsRecording(true);
+      toast.info("Toplantı video kaydı başlatıldı.");
+    } catch (err) {
+      cleanupRecordingStreams();
+      if (err instanceof DOMException && err.name === "NotAllowedError") {
+        toast.info("Video kaydı iptal edildi.");
+      } else {
+        toast.error("Video kaydı başlatılamadı.");
+      }
+    }
+  }, [cleanupRecordingStreams, isRecording, isUploadingRecording, resolvedParams.id, toast]);
+
+  useEffect(() => {
+    return () => {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      cleanupRecordingStreams();
+    };
+  }, [cleanupRecordingStreams]);
+
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -41,7 +219,7 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
-  // LiveKit arayüz metinlerini Türkçeleştir ve alt kontrol çubuğuna Tam Ekran slotunu ekle
+  // LiveKit arayüz metinlerini Türkçeleştir ve alt kontrol çubuğuna özel buton slotunu ekle
   useEffect(() => {
     if (!session || hasLeft || error || !roomContainerRef.current) {
       setControlBarHost(null);
@@ -51,7 +229,7 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
     const container = roomContainerRef.current;
     let hostEl: HTMLSpanElement | null = null;
 
-    const TR_LABELS: Record<string, string> = {
+    const EN_TO_TR: Record<string, string> = {
       Microphone: "Mikrofon",
       Camera: "Kamera",
       "Share screen": "Ekran Paylaş",
@@ -66,20 +244,37 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
       "Start audio": "Sesi Başlat",
     };
 
+    const TR_TO_EN_LK: Record<string, string> = {
+      Mikrofon: "Microphone",
+      Kamera: "Camera",
+      "Ekran Paylaş": "Share screen",
+      "Paylaşımı Durdur": "Stop screen share",
+      Sohbet: "Chat",
+      Ayrıl: "Leave",
+      Mesajlar: "Messages",
+      Gönder: "Send",
+      Odakla: "Focus",
+      "Odaktan Çık": "Unfocus",
+      "Sesi Başlat": "Start Audio",
+    };
+
+    const labelMap = lang === "tr" ? EN_TO_TR : TR_TO_EN_LK;
+    const targetPlaceholder = lang === "tr" ? "Mesaj yazın..." : "Write a message...";
+
     const localizeLiveKitUi = () => {
       const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
       let node = walker.nextNode();
       while (node) {
         const trimmed = node.nodeValue?.trim();
-        if (trimmed && TR_LABELS[trimmed]) {
-          node.nodeValue = TR_LABELS[trimmed];
+        if (trimmed && labelMap[trimmed]) {
+          node.nodeValue = labelMap[trimmed];
         }
         node = walker.nextNode();
       }
 
       const chatInput = container.querySelector<HTMLInputElement>(".lk-chat-form-input");
-      if (chatInput && chatInput.placeholder !== "Mesaj yazın...") {
-        chatInput.placeholder = "Mesaj yazın...";
+      if (chatInput && chatInput.placeholder !== targetPlaceholder) {
+        chatInput.placeholder = targetPlaceholder;
       }
     };
 
@@ -95,6 +290,7 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
       hostEl = document.createElement("span");
       hostEl.setAttribute("data-nexa-fullscreen-slot", "true");
       hostEl.style.display = "inline-flex";
+      hostEl.style.gap = "0.5rem";
 
       const chatToggle = controlBar.querySelector(".lk-chat-toggle");
       const disconnectBtn = controlBar.querySelector(".lk-disconnect-button");
@@ -124,7 +320,7 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
       observer.disconnect();
       hostEl?.remove();
     };
-  }, [session, hasLeft, error]);
+  }, [session, hasLeft, error, lang]);
 
   const toggleFullscreen = async () => {
     if (!roomContainerRef.current) return;
@@ -145,6 +341,13 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
       : currentRole === "TEKNIK_SORUMLU"
       ? "/tech-meetings"
       : "/my-meetings";
+
+  const detailPath =
+    currentRole === "ADMIN"
+      ? `/meetings/${resolvedParams.id}`
+      : currentRole === "TEKNIK_SORUMLU"
+      ? `/tech-meetings/${resolvedParams.id}`
+      : null;
 
   const interview = interviews.find((item) => item.id === resolvedParams.id);
 
@@ -182,7 +385,10 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => router.push(backPath)}
+              onClick={() => {
+                if (isRecording) stopRecording();
+                router.push(backPath);
+              }}
               className="p-1.5 text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
               aria-label="Toplantılara Dön"
             >
@@ -202,6 +408,29 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
                   : "LiveKit Görüntülü Görüşme Odası"}
               </p>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isRecording && (
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
+                Kayıt Alınıyor • {formatDuration(recordingSeconds)}
+              </span>
+            )}
+            {isUploadingRecording && (
+              <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold">
+                Video kaydı yükleniyor...
+              </span>
+            )}
+            {!isRecording && !isUploadingRecording && savedRecordingsCount > 0 && detailPath && (
+              <button
+                type="button"
+                onClick={() => router.push(detailPath)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                ✓ {savedRecordingsCount} Kayıt Kaydedildi
+              </button>
+            )}
           </div>
         </div>
 
@@ -227,12 +456,19 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
           <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center max-w-xl mx-auto space-y-4 shadow-2xs">
             <h2 className="text-base font-bold text-gray-900">Görüşmeden Ayrıldınız</h2>
             <p className="text-xs text-gray-600">
-              İsterseniz odaya tekrar katılabilir veya toplantı listenize dönebilirsiniz.
+              {isUploadingRecording
+                ? "Video kaydınız sunucuya yükleniyor, lütfen bekleyin..."
+                : "İsterseniz odaya tekrar katılabilir veya toplantı detaylarını inceleyebilirsiniz."}
             </p>
-            <div className="flex items-center justify-center gap-2.5 pt-2">
+            <div className="flex items-center justify-center gap-2.5 pt-2 flex-wrap">
               <Button variant="outline" size="sm" onClick={() => setHasLeft(false)}>
                 Tekrar Katıl
               </Button>
+              {detailPath && (
+                <Button variant="outline" size="sm" onClick={() => router.push(detailPath)}>
+                  Toplantı Detayları & Kayıtlar
+                </Button>
+              )}
               <Button variant="primary" size="sm" onClick={() => router.push(backPath)}>
                 Toplantılara Dön
               </Button>
@@ -253,31 +489,80 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
               connect={true}
               video={true}
               audio={true}
-              onDisconnected={() => setHasLeft(true)}
+              onDisconnected={() => {
+                if (isRecording) stopRecording();
+                setHasLeft(true);
+              }}
               style={{ height: "100%" }}
             >
               <VideoConference />
             </LiveKitRoom>
             {controlBarHost &&
               createPortal(
-                <button
-                  type="button"
-                  onClick={() => void toggleFullscreen()}
-                  title={isFullscreen ? "Tam Ekrandan Çık (ESC)" : "Tam Ekran"}
-                  aria-label={isFullscreen ? "Tam Ekrandan Çık" : "Tam Ekran"}
-                  className="lk-button"
-                >
-                  {isFullscreen ? (
-                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
-                    </svg>
-                  ) : (
-                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
-                    </svg>
+                <>
+                  {session.isModerator && (
+                    <button
+                      type="button"
+                      disabled={isUploadingRecording}
+                      onClick={() => {
+                        if (isRecording) {
+                          stopRecording();
+                        } else {
+                          void startRecording();
+                        }
+                      }}
+                      title={
+                        isUploadingRecording
+                          ? "Video kaydı yükleniyor..."
+                          : isRecording
+                          ? "Video Kaydını Durdur ve Kaydet"
+                          : "Toplantı Video Kaydını Başlat"
+                      }
+                      aria-label={isRecording ? "Kaydı Durdur" : "Kaydı Başlat"}
+                      className="lk-button"
+                      style={
+                        isRecording
+                          ? { backgroundColor: "#dc2626", color: "#ffffff" }
+                          : undefined
+                      }
+                    >
+                      {isRecording ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                          <rect x="6" y="6" width="12" height="12" rx="2" />
+                        </svg>
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                          <circle cx="12" cy="12" r="7" fill="#ef4444" />
+                        </svg>
+                      )}
+                      <span>
+                        {isUploadingRecording
+                          ? "Kaydediliyor..."
+                          : isRecording
+                          ? `Durdur (${formatDuration(recordingSeconds)})`
+                          : "Kaydı Başlat"}
+                      </span>
+                    </button>
                   )}
-                  <span>{isFullscreen ? "Küçült" : "Tam Ekran"}</span>
-                </button>,
+                  <button
+                    type="button"
+                    onClick={() => void toggleFullscreen()}
+                    title={isFullscreen ? "Tam Ekrandan Çık (ESC)" : "Tam Ekran"}
+                    aria-label={isFullscreen ? "Tam Ekrandan Çık" : "Tam Ekran"}
+                    className="lk-button"
+                  >
+                    {isFullscreen ? (
+                      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+                      </svg>
+                    ) : (
+                      <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                      </svg>
+                    )}
+                    <span>{isFullscreen ? "Küçült" : "Tam Ekran"}</span>
+                  </button>
+                </>,
                 controlBarHost
               )}
           </div>

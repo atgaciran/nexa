@@ -51,7 +51,7 @@ export default function HeaderProfile() {
 
         {/* Profil Avatar İkonu */}
         <div className="relative">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#0d428c] to-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-xs border-2 border-white ring-1 ring-gray-200 group-hover:ring-[#0d428c] group-hover:scale-105 transition-all">
+          <div className="w-9 h-9 rounded-full bg-[#0d428c] text-white flex items-center justify-center font-bold text-sm shadow-xs border-2 border-white ring-1 ring-gray-200 group-hover:ring-[#0d428c] group-hover:scale-105 transition-all">
             {initial}
           </div>
           {/* Çevrimiçi aktif gösterge */}
@@ -77,7 +77,7 @@ export default function HeaderProfile() {
           {/* Kullanıcı Başlık Kartı */}
           <div className="p-3 border-b border-gray-100">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0d428c] to-blue-600 text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[#0d428c] text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
                 {initial}
               </div>
               <div className="overflow-hidden">

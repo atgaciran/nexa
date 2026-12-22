@@ -215,7 +215,7 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         for filename in ('auth.sql', 'ocr.sql', 'evaluations.sql', 'applicants.sql', 'tests.sql', 'interviews.sql'):
             content = (Path(__file__).resolve().parents[2] / 'database' / 'queries' / filename).read_text(encoding='utf-8')
             names.extend(re.findall(r'^--\s*name:\s*(\w+)\s*$', content, re.MULTILINE))
-        self.assertEqual(len(names), 47)
+        self.assertEqual(len(names), 51)
         self.assertEqual(len(set(names)), len(names))
         for name in names:
             await self.conn.prepare(sql_registry.get(name))
@@ -363,6 +363,44 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item['id'] for item in own], [meeting['id']])
         updated = await self.request('PATCH', f'/interviews/{meeting["id"]}/status', json={'status': 'TAMAMLANDI', 'notes': 'Done'})
         self.assertEqual(updated['status'], 'TAMAMLANDI')
+
+    async def test_interview_video_recording_lifecycle(self):
+        import tempfile
+        applicant = await self.candidate_fixture()
+        meeting = await self.request('POST', '/interviews/', expected=201, role='ADMIN', json={
+            'applicantId': applicant['id'], 'scheduledDate': '2027-01-16', 'scheduledTime': '14:00:00',
+            'meetingLink': 'https://example.com/recording-room',
+        })
+        sample_bytes = b'\x1a\x45\xdf\xa3mock-webm-video-payload'
+        with tempfile.TemporaryDirectory() as tmp_dir, patch.object(settings, 'RECORDINGS_DIR', tmp_dir):
+            # Aday kayıt yükleyemez
+            await self.request(
+                'POST', f'/interviews/{meeting["id"]}/recordings', role='ADAY', expected=403,
+                files={'file': ('meeting.webm', sample_bytes, 'video/webm')},
+                data={'duration_seconds': '42'},
+            )
+            created = await self.request(
+                'POST', f'/interviews/{meeting["id"]}/recordings', role='ADMIN', expected=201,
+                files={'file': ('meeting.webm', sample_bytes, 'video/webm')},
+                data={'duration_seconds': '42'},
+            )
+            self.assertEqual(created['interviewId'], meeting['id'])
+            self.assertEqual(created['durationSeconds'], 42)
+            self.assertEqual(created['fileSizeBytes'], len(sample_bytes))
+
+            listed = await self.request('GET', f'/interviews/{meeting["id"]}/recordings', role='TEKNIK_SORUMLU')
+            self.assertEqual([item['id'] for item in listed], [created['id']])
+
+            file_resp = await self.client.get(
+                f'/api/v1/interviews/recordings/{created["id"]}/file',
+                headers=self.headers('TEKNIK_SORUMLU'),
+            )
+            self.assertEqual(file_resp.status_code, 200)
+            self.assertEqual(file_resp.content, sample_bytes)
+
+            await self.request('DELETE', f'/interviews/recordings/{created["id"]}', role='ADMIN', expected=204)
+            after_delete = await self.request('GET', f'/interviews/{meeting["id"]}/recordings', role='ADMIN')
+            self.assertEqual(after_delete, [])
 
     async def test_unassign_open_first_attempt(self):
         applicant = await self.candidate_fixture()

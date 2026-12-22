@@ -139,6 +139,19 @@ CREATE TABLE IF NOT EXISTS applicant_comments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS interview_recordings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    interview_id UUID NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+    recorded_by_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    recorded_by_name VARCHAR(150) NOT NULL,
+    file_path TEXT NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL DEFAULT 'video/webm',
+    file_size_bytes BIGINT NOT NULL DEFAULT 0,
+    duration_seconds INT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE OR REPLACE FUNCTION trg_applicant_accepted_to_user()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -207,6 +220,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_assignments_open_attempt
 CREATE INDEX IF NOT EXISTS idx_interviews_applicant_id ON interviews(applicant_id);
 
 CREATE INDEX IF NOT EXISTS idx_interviews_scheduled_datetime ON interviews(scheduled_date, scheduled_time);
+
+CREATE INDEX IF NOT EXISTS idx_interview_recordings_interview_id ON interview_recordings(interview_id);
 
 CREATE INDEX IF NOT EXISTS idx_resumes_ocr_applicant_id ON resumes_ocr(applicant_id);
 

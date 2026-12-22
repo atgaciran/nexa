@@ -1,5 +1,5 @@
 -- =============================================================================
--- NEXA HR MANAGEMENT SYSTEM - INTERVIEW & VIDEO CONFERENCE QUERIES (3 Sorgu)
+-- NEXA HR MANAGEMENT SYSTEM - INTERVIEW & VIDEO CONFERENCE QUERIES (7 Sorgu)
 -- Responsible: Tolga Seymen
 -- Referans: database/schema/01_init_schema.sql & backend/app/services/interview_service.py
 -- =============================================================================
@@ -118,3 +118,83 @@ SELECT
     u.created_at
 FROM updated u
 JOIN applicants a ON a.id = u.applicant_id;
+
+-- Parametreler: $1=interview_id, $2=recorded_by_id, $3=recorded_by_name, $4=file_path, $5=file_name, $6=mime_type, $7=file_size_bytes, $8=duration_seconds
+-- name: insert_interview_recording
+
+INSERT INTO interview_recordings (
+    interview_id,
+    recorded_by_id,
+    recorded_by_name,
+    file_path,
+    file_name,
+    mime_type,
+    file_size_bytes,
+    duration_seconds
+)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    $8
+)
+RETURNING
+    id,
+    interview_id,
+    recorded_by_id,
+    recorded_by_name,
+    file_path,
+    file_name,
+    mime_type,
+    file_size_bytes,
+    duration_seconds,
+    created_at;
+
+-- Parametreler: $1=interview_id
+-- name: list_interview_recordings
+
+SELECT
+    id,
+    interview_id,
+    recorded_by_id,
+    recorded_by_name,
+    file_path,
+    file_name,
+    mime_type,
+    file_size_bytes,
+    duration_seconds,
+    created_at
+FROM interview_recordings
+WHERE interview_id = $1
+ORDER BY created_at DESC;
+
+-- Parametreler: $1=recording_id
+-- name: get_interview_recording_by_id
+
+SELECT
+    id,
+    interview_id,
+    recorded_by_id,
+    recorded_by_name,
+    file_path,
+    file_name,
+    mime_type,
+    file_size_bytes,
+    duration_seconds,
+    created_at
+FROM interview_recordings
+WHERE id = $1;
+
+-- Parametreler: $1=recording_id
+-- name: delete_interview_recording
+
+DELETE FROM interview_recordings
+WHERE id = $1
+RETURNING
+    id,
+    interview_id,
+    file_path;

@@ -170,3 +170,15 @@ export interface Interview {
   notes?: string;
 }
 
+export interface InterviewRecording {
+  id: string;
+  interviewId: string;
+  recordedById?: string;
+  recordedByName: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  durationSeconds?: number;
+  createdAt: string;
+}
+

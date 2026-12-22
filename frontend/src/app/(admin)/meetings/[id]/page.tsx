@@ -4,9 +4,25 @@ import React, { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/buttons/Button";
 import { DetailSkeleton } from "@/components/ui/Skeleton";
-import { Interview } from "@/types";
+import { api } from "@/lib/api";
+import { Interview, InterviewRecording } from "@/types";
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDurationLabel(seconds?: number): string {
+  if (seconds === undefined || seconds === null) return "-";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 const STATUS_META: Record<
   Interview["status"],
@@ -33,6 +49,7 @@ function MeetingDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
   const { interviews, applicants, updateInterviewStatus, currentRole, isHydrating } = useAuth();
+  const toast = useToast();
 
   const listPath = currentRole === "TEKNIK_SORUMLU" ? "/tech-meetings" : "/meetings";
   const candidateBasePath = currentRole === "TEKNIK_SORUMLU" ? "/tech-candidate" : "/candidate";
@@ -43,12 +60,48 @@ function MeetingDetailContent({ params }: { params: Promise<{ id: string }> }) {
 
   const [notesInput, setNotesInput] = useState(interview?.notes || "");
   const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [recordings, setRecordings] = useState<InterviewRecording[]>([]);
+  const [isLoadingRecordings, setIsLoadingRecordings] = useState(true);
+  const [deletingRecordingId, setDeletingRecordingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (interview) {
       setNotesInput(interview.notes || "");
     }
   }, [interview]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoadingRecordings(true);
+    void api
+      .listInterviewRecordings(resolvedParams.id)
+      .then((items) => {
+        if (!cancelled) setRecordings(items);
+      })
+      .catch(() => {
+        if (!cancelled) setRecordings([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingRecordings(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedParams.id]);
+
+  const handleDeleteRecording = async (recordingId: string) => {
+    if (!window.confirm("Bu video kaydını silmek istediğinize emin misiniz?")) return;
+    setDeletingRecordingId(recordingId);
+    try {
+      await api.deleteInterviewRecording(recordingId);
+      setRecordings((prev) => prev.filter((item) => item.id !== recordingId));
+      toast.success("Video kaydı silindi.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Video kaydı silinemedi.");
+    } finally {
+      setDeletingRecordingId(null);
+    }
+  };
 
   if (isHydrating && !interview) {
     return <DetailSkeleton />;
@@ -199,6 +252,84 @@ function MeetingDetailContent({ params }: { params: Promise<{ id: string }> }) {
             <span className="font-semibold text-gray-900 text-sm">{meta.label}</span>
           </div>
         </div>
+      </div>
+
+      {/* Toplantı Video Kayıtları */}
+      <div className="bg-surface-panel rounded-xl p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h2 className="text-sm font-bold text-black">Toplantı Video Kayıtları</h2>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Görüşme odasındaki &quot;Kaydı Başlat&quot; butonuyla kaydedilen mülakat videoları.
+            </p>
+          </div>
+          {recordings.length > 0 && (
+            <span className="px-2.5 py-1 rounded-full bg-white border border-gray-200 text-xs font-semibold text-gray-700">
+              {recordings.length} Kayıt
+            </span>
+          )}
+        </div>
+
+        {isLoadingRecordings ? (
+          <div className="bg-white rounded-xl border border-gray-200 p-5 text-center text-xs text-gray-500">
+            Video kayıtları yükleniyor...
+          </div>
+        ) : recordings.length === 0 ? (
+          <div className="bg-white/80 rounded-xl border border-dashed border-gray-300 p-5 text-center text-xs text-gray-500">
+            Bu toplantı için henüz kaydedilmiş video bulunmuyor.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {recordings.map((rec, idx) => (
+              <div
+                key={rec.id}
+                className="bg-white rounded-xl border border-gray-200 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-md bg-blue-50 text-ui-primary font-bold border border-blue-200">
+                      Kayıt #{recordings.length - idx}
+                    </span>
+                    <span className="font-semibold text-gray-900">{rec.recordedByName}</span>
+                    <span className="text-gray-400">•</span>
+                    <span className="text-gray-600">Süre: {formatDurationLabel(rec.durationSeconds)}</span>
+                    <span className="text-gray-400">•</span>
+                    <span className="text-gray-600">{formatFileSize(rec.fileSizeBytes)}</span>
+                    {rec.createdAt && (
+                      <>
+                        <span className="text-gray-400">•</span>
+                        <span className="text-gray-500">{rec.createdAt}</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={api.getInterviewRecordingFileUrl(rec.id, true)}
+                      download={rec.fileName}
+                      className="px-3 py-1.5 rounded-lg bg-ui-primary hover:bg-ui-primary-hover text-white text-xs font-semibold transition-colors"
+                    >
+                      İndir
+                    </a>
+                    <button
+                      type="button"
+                      disabled={deletingRecordingId === rec.id}
+                      onClick={() => void handleDeleteRecording(rec.id)}
+                      className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingRecordingId === rec.id ? "Siliniyor..." : "Sil"}
+                    </button>
+                  </div>
+                </div>
+                <video
+                  controls
+                  preload="metadata"
+                  src={api.getInterviewRecordingFileUrl(rec.id)}
+                  className="w-full rounded-lg bg-black max-h-[420px]"
+                />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Toplantı Notları (Admin & Teknik Sorumlu) */}

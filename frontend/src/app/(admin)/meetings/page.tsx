@@ -9,15 +9,36 @@ import { Button } from "@/components/ui/buttons/Button";
 import { useAuth } from "@/context/AuthContext";
 import { exportToCsv } from "@/utils/export";
 
+function getCurrentDateString() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getCurrentTimeString() {
+  const now = new Date();
+  const hours = String(now.getHours()).padStart(2, "0");
+  const minutes = String(now.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
 export default function AdminMeetingsPage() {
   const { interviews, applicants, scheduleInterview, updateInterviewStatus, currentUser } = useAuth();
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
 
   const [applicantId, setApplicantId] = useState(applicants[0]?.id || "");
-  const [date, setDate] = useState("2026-03-10");
-  const [time, setTime] = useState("14:00");
+  const [date, setDate] = useState(getCurrentDateString);
+  const [time, setTime] = useState(getCurrentTimeString);
   const [notes, setNotes] = useState("Teknik mimari ve canlı mülakat görüşmesi.");
+
+  const handleOpenScheduleModal = () => {
+    setDate(getCurrentDateString());
+    setTime(getCurrentTimeString());
+    setIsScheduleOpen(true);
+  };
 
   useEffect(() => {
     if (!applicantId && applicants.length > 0) {
@@ -86,7 +107,7 @@ export default function AdminMeetingsPage() {
             <Button
               variant="add"
               size="sm"
-              onClick={() => setIsScheduleOpen(true)}
+              onClick={handleOpenScheduleModal}
             >
               Ekle
             </Button>

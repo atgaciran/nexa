@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     OCR_READ_TIMEOUT_SEC: float = Field(default=45, gt=0)
     OCR_MODEL_NAME: str = "baidu/Unlimited-OCR-2"
     UPLOAD_DIR: str = os.path.join("uploads", "cvs")
+    RECORDINGS_DIR: str = os.path.join("uploads", "recordings")
 
     # LiveKit Online Video Interviews Configuration
     LIVEKIT_URL: str = ""

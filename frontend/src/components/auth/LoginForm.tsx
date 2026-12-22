@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import NexaBrand from "@/components/common/NexaBrand";
+import LanguageSwitcher from "@/components/common/LanguageSwitcher";
 import { useAuth } from "@/context/AuthContext";
 
 export default function LoginForm() {
@@ -45,6 +46,9 @@ export default function LoginForm() {
     <div className="w-full max-w-sm mx-auto">
       {/* Off-white (Kırık Beyaz) Card */}
       <div className="rounded-2xl bg-[#fafafa] border border-slate-200/90 p-8 shadow-[0_4px_20px_rgba(0,0,0,0.04)] transition-all">
+        <div className="flex justify-end mb-3">
+          <LanguageSwitcher />
+        </div>
         {/* Brand: Icon & Wordmark */}
         <div className="flex justify-center mb-8">
           <NexaBrand iconSize={44} />

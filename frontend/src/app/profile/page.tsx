@@ -143,7 +143,7 @@ export default function ProfilePage() {
           <div className="relative z-10 flex flex-col md:flex-row items-center md:items-start gap-6">
             {/* Büyük Avatar */}
             <div className="relative group shrink-0">
-              <div className="w-24 h-24 rounded-3xl bg-gradient-to-tr from-[#0d428c] to-blue-500 text-white flex items-center justify-center text-3xl font-extrabold shadow-md border-4 border-white ring-1 ring-gray-200">
+              <div className="w-24 h-24 rounded-3xl bg-[#0d428c] text-white flex items-center justify-center text-3xl font-extrabold shadow-md border-4 border-white ring-1 ring-gray-200">
                 {(currentUser.name || currentUser.email || "U").charAt(0).toUpperCase()}
               </div>
             </div>

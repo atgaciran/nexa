@@ -46,3 +46,15 @@ class InterviewTokenResponse(ApiModel):
     room_name: str
     participant_name: str
     is_moderator: bool = False
+
+
+class InterviewRecordingResponse(ApiModel):
+    id: UUID
+    interview_id: UUID
+    recorded_by_id: Optional[UUID] = None
+    recorded_by_name: str
+    file_name: str
+    mime_type: str = "video/webm"
+    file_size_bytes: int = 0
+    duration_seconds: Optional[int] = None
+    created_at: Optional[datetime] = None

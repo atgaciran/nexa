@@ -8,6 +8,7 @@ import type {
   EvaluationCriteria,
   EvaluationItem,
   Interview,
+  InterviewRecording,
   OcrResult,
   User,
 } from '@/types';
@@ -367,6 +368,47 @@ export const api = {
       participantName: string;
       isModerator: boolean;
     }>(`/interviews/${interviewId}/token`, { method: 'POST' }),
+  listInterviewRecordings: (interviewId: string) =>
+    request<
+      Array<
+        Omit<InterviewRecording, 'recordedById' | 'durationSeconds' | 'createdAt'> & {
+          recordedById?: string | null;
+          durationSeconds?: number | null;
+          createdAt?: string | null;
+        }
+      >
+    >(`/interviews/${interviewId}/recordings`).then((items) =>
+      items.map((item) => ({
+        ...item,
+        recordedById: item.recordedById ?? undefined,
+        durationSeconds: item.durationSeconds ?? undefined,
+        createdAt: item.createdAt ? formatDateOnly(item.createdAt) : '',
+      }))
+    ),
+  uploadInterviewRecording: (interviewId: string, blob: Blob, fileName: string, durationSeconds: number) => {
+    const formData = new FormData();
+    formData.append('file', blob, fileName);
+    formData.append('duration_seconds', String(Math.max(0, Math.round(durationSeconds))));
+    return request<
+      Omit<InterviewRecording, 'recordedById' | 'durationSeconds' | 'createdAt'> & {
+        recordedById?: string | null;
+        durationSeconds?: number | null;
+        createdAt?: string | null;
+      }
+    >(`/interviews/${interviewId}/recordings`, {
+      method: 'POST',
+      body: formData,
+    }).then((item) => ({
+      ...item,
+      recordedById: item.recordedById ?? undefined,
+      durationSeconds: item.durationSeconds ?? undefined,
+      createdAt: item.createdAt ? formatDateOnly(item.createdAt) : '',
+    }));
+  },
+  getInterviewRecordingFileUrl: (recordingId: string, download = false) =>
+    `/api/v1/interviews/recordings/${recordingId}/file${download ? '?download=true' : ''}`,
+  deleteInterviewRecording: (recordingId: string) =>
+    request<void>(`/interviews/recordings/${recordingId}`, { method: 'DELETE' }),
 
   uploadApplicantCv: (applicantId: string, file: File) => {
     const formData = new FormData();

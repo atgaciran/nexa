@@ -6,6 +6,33 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ## CURRENT SQL TASK OWNERSHIP (supersedes older general checklist)
 
+### 22 Aralık 2026 — Tolga devir doğrulamaları (yerel DB migrasyonu + RTX 4060 CUDA Unlimited-OCR-2)
+
+- **Yerel `nexa_db` artımlı şema güncellemesi ve 24/24 test:** Mevcut veritabanında `01_init_schema.sql` baştan çalıştırılmadan yalnızca eksik artımlı DDL blokları uygulandı (`exam_assignments.answers` sütunu, `applicant_comments` tablosu ve `uq_exam_assignments_open_attempt` koşullu benzersiz indeksi; çakışan açık deneme sayısı `0`). Ardından `NEXA_TEST_DB=1` ile tüm backend test paketi çalıştırıldı ve **24/24 test OK** (`16.960s`) olarak doğrulandı.
+- **CUDA & PyTorch GPU doğrulaması (`NVIDIA GeForce RTX 4060 Laptop GPU`, 8 GB VRAM):** `backend/.venv` (Python 3.14) içine `torch==2.11.0+cu128`, `torchvision==0.26.0+cu128`, `transformers==4.52.1`, `triton-windows==3.6.0.post26`, `accelerate`, `safetensors`, `einops`, `timm`, `sentencepiece`, `addict`, `easydict` kuruldu. PyTorch CUDA tensör çarpımı GPU üzerinde doğrulandı (`shape=(512, 512), dtype=torch.bfloat16`).
+  - *Uyumluluk notu:* `baidu/Unlimited-OCR-2` özel model kodu `transformers 5.x`'te kaldırılan `is_torch_fx_available` import'unu ve Triton 3.9'da kaldırılan `tl.make_block_ptr` API'sini kullandığı için Windows CUDA ortamında `transformers==4.52.1` ve `triton-windows==3.6.0.post26` (ayrıca `kernels` olmadan) sürümleri sabitlenerek çalıştırıldı.
+- **Gerçek `baidu/Unlimited-OCR-2` CUDA doğrulaması (Nexa `DocumentPreprocessor` → `UnlimitedOCREngine(mode="transformers")` → `CVParser`):**
+  - **Örnek PNG CV (1 sayfa):** `model_version="baidu/Unlimited-OCR-2"`, süre **`52.75s`** (soğuk model yükleme + ilk Triton JIT derleme dahil), tepe VRAM **`6933.4 MB`**, çıkarılan metin uzunluğu **`984` karakter**. Ayrıştırılan alanlar: `email="tolga.seymen@example.com"`, `phone="+90 532 456 78 90"`, `skills=["Docker", "FastAPI", "Git", "Next.js", "PostgreSQL", "Python", "React", "SQL", "TypeScript"]`, `experience_years=6.0`.
+  - **Örnek Taranmış PDF CV (1 sayfa, gömülü metin katmanı = `0` karakter):** `model_version="baidu/Unlimited-OCR-2"`, süre **`31.16s`** (sıcak GPU çıkarımı), tepe VRAM **`6933.4 MB`**, çıkarılan metin uzunluğu **`984` karakter**. Ayrıştırılan alanlar PNG çıktısıyla birebir aynı şekilde doğrulandı (`PyMuPDF` yedeğine düşmeden gerçek model çalıştı).
+  - *Gözlem (ilerideki OCR parser optimizasyonu için):* `baidu/Unlimited-OCR-2` çıktısı `<PAGE><BLOCK>text[x1,y1,x2,y2]<FORK>...` yerleşim etiketleriyle dönüyor; `CVParser` `email`, `phone`, `skills` ve `experience_years` alanlarını eksiksiz yakalarken `location` (`None`) ve `education` (`[]`) alanları etiket temizliği ve parser kuralı genişletmesi için adaydır.
+- **Online Mülakat Video Kayıt Altyapısı (`interview_recordings`):**
+  - `database/schema/01_init_schema.sql` içine `interview_recordings` tablosu ve `idx_interview_recordings_interview_id` indeksi eklendi; yerel `nexa_db` veritabanına artımlı olarak uygulandı. Güncel ER diyagramı (`nexa_er_diagram.drawio.xml`) **11 tablo ve 15 yabancı anahtar** olacak şekilde güncellendi.
+  - `database/queries/interviews.sql` içine 4 yeni Raw SQL sorgusu eklendi (`insert_interview_recording`, `list_interview_recordings`, `get_interview_recording_by_id`, `delete_interview_recording`); toplam Raw SQL sorgu sayısı **51** oldu.
+  - Backend'de `uploads/recordings/` altına `.webm`/`.mp4` (max 250 MB) yükleme, listeleme, `<video>` akışı/indirme ve silme uçları eklendi (`POST/GET /api/v1/interviews/{interview_id}/recordings`, `GET /api/v1/interviews/recordings/{recording_id}/file`, `DELETE /api/v1/interviews/recordings/{recording_id}`).
+  - Canlı görüşme odasında (`room/[id]`) Admin ve Teknik Sorumlu için **"Kaydı Başlat / Durdur"** butonu (canlı süre sayacı ile, durdurulunca otomatik sunucuya ve DB'ye yüklenir) ve toplantı detay sayfasında (`meetings/[id]` ve `tech-meetings/[id]`) dahili `<video>` oynatıcı + İndir/Sil kartı eklendi.
+  - Yeni `test_interview_video_recording_lifecycle` testiyle birlikte `NEXA_TEST_DB=1` backend test paketi **25/25 OK** (`19.528s`) geçti.
+- **Arayüz TR / EN Çoklu Dil Desteği & Profil Avatarı:**
+  - `LanguageContext` + `trToEn.ts` sözlüğü ve `LanguageSwitcher` (`TR | EN`) bileşeni eklendi; Header ve Login ekranına yerleştirildi. LiveKit oda kontrolleri dahil tüm ekranlar anında TR ↔ EN geçiş yapıyor (otomatik taramada 0 eksik metin, `npx tsc --noEmit` 0 hata).
+  - Header ve Profilim sayfasındaki profil avatarları gradyan yerine düz `#0d428c` yapıldı.
+- **Yakup'a Not — Pull Sonrası DB Güncellemesi & Demo Denemesi (Sunum Provası):**
+  - *Yerel DB artımlı güncelleme:* `git pull` sonrası mevcut `nexa_db` üzerinde `01_init_schema.sql` baştan çalıştırılmadan yalnızca `interview_recordings` tablosunu (`CREATE TABLE IF NOT EXISTS interview_recordings ...`) ve `idx_interview_recordings_interview_id` indeksini uygulayıp `NEXA_TEST_DB=1` ile **25/25** testin geçtiğini doğrulayabilirsin.
+  - *Birlikte Demo Provası Kontrol Listesi:*
+    1. **Admin girişi & TR/EN kontrolü:** `admin@nexa.com` ile giriş yap, Header'dan `TR | EN` geçişini kontrol et.
+    2. **Aday ekleme & Davet akışı:** Yeni aday ekle, **Form Gönder** ile davet bağlantısı üret.
+    3. **Aday ilk girişi (KVKK + CV + OCR):** Davet linkinden aday şifresini belirlesin → ilk girişte zorunlu **KVKK pop-up** onayı → CV yükleme (metin PDF için `OCR_ENGINE="auto"`, gerçek RTX 4060 GPU `baidu/Unlimited-OCR-2` gösterimi için Tolga makinesinde `OCR_ENGINE="transformers"`).
+    4. **Sınav & Teknik Sorumlu incelemesi:** Adaya sınav ata → aday sınavı çözsün → Teknik Sorumlu/Admin cevap karşılaştırmasını açsın, gerekirse **Ek Hak Ver** ve bağımsız yorum + 1-5 değerlendirme eklesin.
+    5. **Online Mülakat + Video Kaydı:** Mülakat planla → Admin ve Aday aynı LiveKit odasına girsin → Admin **"Kaydı Başlat"** ile kısa bir kayıt alıp durdursun → **Toplantı Detayları** ekranında kaydedilen videoyu oynatıp notlar ve puan ortalamalarıyla birlikte doğrula.
+
 ### 19 Aralık 2026 — Oturum 6 doğrulaması ve sınav ek hakkı
 
 - Yerel nexa_db üzerinde exam_assignments.answers ve applicant_comments değişiklikleri uygulandı. Güncel 47 sorgunun hazırlanması, davet, bağımsız yorumlar, sınav cevabı inceleme ve LiveKit oda yetkileri PostgreSQL testlerine dahil edildi.

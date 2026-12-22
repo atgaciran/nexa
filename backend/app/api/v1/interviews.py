@@ -1,13 +1,15 @@
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from app.api.deps import get_current_evaluator, get_current_user
 from app.core.config import settings
 from app.schemas.interview import (
     InterviewCreate,
+    InterviewRecordingResponse,
     InterviewResponse,
     InterviewTokenResponse,
     InterviewUpdateStatus,
@@ -93,3 +95,57 @@ async def create_interview_token(
         "participant_name": user.get("name") or user["email"],
         "is_moderator": is_moderator,
     }
+
+
+@router.get("/{interview_id}/recordings", response_model=List[InterviewRecordingResponse])
+async def list_interview_recordings(
+    interview_id: UUID,
+    _: Dict[str, Any] = Depends(get_current_evaluator),
+) -> Any:
+    return await InterviewService.list_recordings(str(interview_id))
+
+
+@router.post(
+    "/{interview_id}/recordings",
+    response_model=InterviewRecordingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_interview_recording(
+    interview_id: UUID,
+    file: UploadFile = File(...),
+    duration_seconds: Optional[int] = Form(default=None),
+    user: Dict[str, Any] = Depends(get_current_evaluator),
+) -> Any:
+    return await InterviewService.save_recording(
+        str(interview_id),
+        file,
+        user,
+        duration_seconds=duration_seconds,
+    )
+
+
+@router.get("/recordings/{recording_id}/file")
+async def stream_interview_recording(
+    recording_id: UUID,
+    download: bool = False,
+    _: Dict[str, Any] = Depends(get_current_evaluator),
+) -> FileResponse:
+    file_path, record = await InterviewService.get_recording_file(str(recording_id))
+    headers = {}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{record["file_name"]}"'
+    return FileResponse(
+        path=str(file_path),
+        media_type=record.get("mime_type") or "video/webm",
+        filename=record["file_name"] if download else None,
+        headers=headers,
+    )
+
+
+@router.delete("/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_interview_recording(
+    recording_id: UUID,
+    _: Dict[str, Any] = Depends(get_current_evaluator),
+) -> Response:
+    await InterviewService.delete_recording(str(recording_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
