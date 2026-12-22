@@ -68,6 +68,7 @@ export interface OcrParsedData {
   skills?: string[];
   experienceYears?: number | null;
   experience_years?: number | null;
+  experience_months?: number | null;
   education?: string[];
   email?: string | null;
   phone?: string | null;

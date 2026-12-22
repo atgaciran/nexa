@@ -38,6 +38,7 @@ export type CrudListProps<T extends Record<string, any>> = {
   striped?: boolean;
   actionsWidth?: string;
   isLoading?: boolean;
+  serverPaginated?: boolean;
 };
 
 export default function CrudList<T extends Record<string, any>>({
@@ -54,6 +55,7 @@ export default function CrudList<T extends Record<string, any>>({
   striped = true,
   actionsWidth = "w-[180px]",
   isLoading,
+  serverPaginated = false,
 }: CrudListProps<T>) {
   const { isHydrating } = useAuth();
   const loading = isLoading ?? isHydrating;
@@ -86,9 +88,10 @@ export default function CrudList<T extends Record<string, any>>({
 
   const totalPages = Math.ceil(sortedData.length / pageSize) || 1;
   const paginatedData = useMemo(() => {
+    if (serverPaginated) return sortedData;
     const start = (currentPage - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize]);
+  }, [sortedData, currentPage, pageSize, serverPaginated]);
 
   const startIdx = sortedData.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const endIdx = Math.min(currentPage * pageSize, sortedData.length);
@@ -262,7 +265,7 @@ export default function CrudList<T extends Record<string, any>>({
       </div>
 
       {/* Alt Bilgi + Numaralı Sayfalama */}
-      <div className="space-y-4 pt-1">
+      {!serverPaginated && <div className="space-y-4 pt-1">
         <div className="text-xs text-gray-600">
           {sortedData.length} sonuçtan {startIdx}-{endIdx} arası gösteriliyor.
         </div>
@@ -310,7 +313,7 @@ export default function CrudList<T extends Record<string, any>>({
             Sonraki
           </button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

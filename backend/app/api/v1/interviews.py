@@ -131,14 +131,10 @@ async def stream_interview_recording(
     _: Dict[str, Any] = Depends(get_current_evaluator),
 ) -> FileResponse:
     file_path, record = await InterviewService.get_recording_file(str(recording_id))
-    headers = {}
-    if download:
-        headers["Content-Disposition"] = f'attachment; filename="{record["file_name"]}"'
     return FileResponse(
         path=str(file_path),
         media_type=record.get("mime_type") or "video/webm",
         filename=record["file_name"] if download else None,
-        headers=headers,
     )
 
 

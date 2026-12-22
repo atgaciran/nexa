@@ -1,6 +1,7 @@
 import unittest
+from datetime import date
 
-from app.ocr.cv_parser import CVParser
+from app.ocr.cv_parser import CVParser, experience_months_from_dates
 
 
 class CVParserTests(unittest.TestCase):
@@ -27,3 +28,32 @@ class CVParserTests(unittest.TestCase):
 
     def test_phone_does_not_span_lines(self):
         self.assertIsNone(CVParser.extract_phone("555\n123\n4567"))
+
+    def test_contact_city_from_layout_blocks(self):
+        parsed = CVParser.parse_cv_text(
+            "<PAGE><BLOCK>Candidate[0,0,50,20]<FORK><BLOCK>## Çankaya / Ankara[0,20,70,30]"
+            "<FORK><BLOCK>EĞİTİM[0,70,20,100]<FORK>Üniversite / İstanbul"
+        )
+        self.assertEqual(parsed["location"], "Ankara")
+        self.assertIsNone(CVParser.parse_cv_text("Candidate\nEducation\nUniversity, Ankara")["location"])
+
+    def test_internship_date_range_is_one_month(self):
+        parsed = CVParser.parse_cv_text(
+            "İŞ VE STAJ DENEYİMLERİ\nT3 Vakfı — Stajyer\nAğustos 2024 - Eylül 2024\n"
+            "EĞİTİM\n2020–2028\nGÖNÜLLÜ ÇALIŞMALAR\n2021–2026"
+        )
+        self.assertEqual(parsed["experience_months"], 1)
+        self.assertAlmostEqual(parsed["experience_years"], 1 / 12)
+
+    def test_year_only_range_is_five_years(self):
+        parsed = CVParser.parse_cv_text("Work Experience\nEngineer 2023-2028")
+        self.assertEqual(parsed["experience_months"], 60)
+        self.assertEqual(parsed["experience_years"], 5)
+
+    def test_overlapping_dates_and_ongoing_role(self):
+        text = "Experience\nMar 2023 – Sep 2024\n09/2023 - 06/2024\n2024-09 - Present"
+        self.assertEqual(experience_months_from_dates(text, date(2025, 3, 10)), 24)
+
+    def test_education_dates_do_not_count(self):
+        parsed = CVParser.parse_cv_text("Education\n2019-2025\nProjects\n2020-2028")
+        self.assertIsNone(parsed["experience_years"])

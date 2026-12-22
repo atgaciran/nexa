@@ -8,8 +8,17 @@ from app.schemas.applicant import ApplicantCreate, ApplicantUpdate
 
 class ApplicantService:
     @staticmethod
-    async def list_applicants(search: Optional[str], applicant_status: Optional[str], position: Optional[str], limit: int, offset: int) -> List[Dict[str, Any]]:
-        return await db.fetch_all(sql_registry.get("list_applicants"), search, applicant_status, position, limit, offset)
+    async def list_applicants(
+        search: Optional[str], applicant_status: Optional[str], position: Optional[str], limit: int, offset: int,
+        *, location: Optional[str] = None, skills: Optional[str] = None, min_experience: Optional[float] = None,
+        education: Optional[str] = None, cv_text: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        return await db.fetch_all(
+            sql_registry.get("list_applicants"), search, applicant_status, position, limit, offset,
+            (location or "").strip() or None,
+            [skill.strip() for skill in (skills or "").split(",") if skill.strip()] or None,
+            min_experience, (education or "").strip() or None, (cv_text or "").strip() or None,
+        )
 
     @staticmethod
     async def get_applicant_by_id(applicant_id: str) -> Dict[str, Any]:

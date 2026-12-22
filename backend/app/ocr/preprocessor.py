@@ -21,7 +21,7 @@ class DocumentPreprocessor:
     """
 
     @staticmethod
-    def validate_upload(source: BinaryIO, extension: str, max_bytes: int, max_pages: int) -> None:
+    def validate_upload(source: BinaryIO, extension: str, max_bytes: int, max_pages: int) -> int:
         try:
             size = source.seek(0, os.SEEK_END)
             if size > max_bytes:
@@ -37,11 +37,13 @@ class DocumentPreprocessor:
                         bounds = (page.rect * PDF_RENDER_ZOOM).irect
                         if bounds.width * bounds.height > MAX_PAGE_PIXELS:
                             raise DocumentLimitError("A CV page exceeds the image size limit.")
+                    return doc.page_count
             else:
                 with Image.open(source) as image:
                     if image.width * image.height > MAX_PAGE_PIXELS:
                         raise DocumentLimitError("The CV image exceeds the image size limit.")
                     image.verify()
+                    return 1
         finally:
             source.seek(0)
 

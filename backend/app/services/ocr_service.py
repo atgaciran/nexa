@@ -22,7 +22,7 @@ ocr_limiter = CapacityLimiter(1)
 
 def process_document(source, extension: str, target_dir: str):
     started_at = perf_counter()
-    DocumentPreprocessor.validate_upload(source, extension, 10 * 1024 * 1024, 10)
+    page_count = DocumentPreprocessor.validate_upload(source, extension, 10 * 1024 * 1024, 10)
     os.makedirs(target_dir, exist_ok=True)
     filename = f"resume{extension}"
     file_path = os.path.join(target_dir, filename)
@@ -30,10 +30,12 @@ def process_document(source, extension: str, target_dir: str):
         staged_file = os.path.join(staging, filename)
         with open(staged_file, "wb") as buffer:
             shutil.copyfileobj(source, buffer)
-        pages = DocumentPreprocessor.prepare_document_pages(staged_file, os.path.join(staging, "pages"))
+        pages = [] if ocr_engine.mode == "deepseek" else DocumentPreprocessor.prepare_document_pages(
+            staged_file, os.path.join(staging, "pages"),
+        )
         extraction = ocr_engine.parse_document(pages, original_file=staged_file)
         os.replace(staged_file, file_path)
-    return file_path, len(pages), extraction, round(perf_counter() - started_at, 2)
+    return file_path, page_count, extraction, round(perf_counter() - started_at, 2)
 
 
 class OCRService:

@@ -78,7 +78,7 @@ SELECT
     created_at
 FROM resumes_ocr
 WHERE applicant_id = $1
-ORDER BY created_at DESC
+ORDER BY created_at DESC NULLS LAST, id DESC
 LIMIT 1;
 
 

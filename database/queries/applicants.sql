@@ -5,6 +5,7 @@
 -- =============================================================================
 
 -- Parametreler: $1=search (text|NULL), $2=status (applicant_status|NULL), $3=position (text|NULL), $4=limit, $5=offset
+-- CV filtreleri: $6=location, $7=skills (text[]), $8=min_experience, $9=education, $10=cv_text
 -- name: list_applicants
 
 SELECT
@@ -47,8 +48,17 @@ SELECT
         '[]'::jsonb
     )AS evaluations
 
-FROM 
+FROM
     applicants a
+    LEFT JOIN LATERAL (
+        SELECT r.parsed_data, r.raw_text
+        FROM resumes_ocr AS r
+        WHERE r.applicant_id = a.id
+          AND ($6::text IS NOT NULL OR $7::text[] IS NOT NULL OR $8::double precision IS NOT NULL
+               OR $9::text IS NOT NULL OR $10::text IS NOT NULL)
+        ORDER BY r.created_at DESC NULLS LAST, r.id DESC
+        LIMIT 1
+    ) AS cv ON TRUE
     WHERE(
         $1::text IS NULL OR
         a.first_name ILIKE '%' || $1 || '%' OR
@@ -57,7 +67,31 @@ FROM
     )
     AND ($2::applicant_status IS NULL OR a.status = $2::applicant_status)
     AND ($3::text IS NULL OR a.applied_position ILIKE '%' || $3 || '%')
-    ORDER BY a.created_at DESC
+    AND ($6::text IS NULL OR EXISTS (
+        SELECT 1
+        FROM regexp_split_to_table(cv.parsed_data ->> 'location', '[,;/|]') AS city(name)
+        WHERE lower(translate(btrim(city.name), 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
+            = lower(translate($6, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
+    ))
+    AND ($7::text[] IS NULL OR NOT EXISTS (
+        SELECT 1 FROM unnest($7::text[]) AS wanted(skill)
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(cv.parsed_data -> 'skills') = 'array'
+                THEN cv.parsed_data -> 'skills' ELSE '[]'::jsonb END) AS actual(skill)
+            WHERE lower(actual.skill) = lower(wanted.skill)
+        )
+    ))
+    AND ($8::double precision IS NULL OR CASE WHEN jsonb_typeof(cv.parsed_data -> 'experience_years') = 'number'
+        THEN (cv.parsed_data ->> 'experience_years')::double precision >= $8 ELSE FALSE END)
+    AND ($9::text IS NULL OR EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(cv.parsed_data -> 'education') = 'array'
+            THEN cv.parsed_data -> 'education' ELSE '[]'::jsonb END) AS entry(text)
+        WHERE strpos(lower(entry.text), lower($9)) > 0
+    ))
+    AND ($10::text IS NULL OR strpos(lower(cv.raw_text), lower($10)) > 0)
+    ORDER BY a.created_at DESC, a.id DESC
     LIMIT $4 OFFSET $5;
     
 

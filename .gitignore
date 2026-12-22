@@ -39,6 +39,7 @@ backend/.env
 # Nexa Uploads & Preprocessed Pages
 backend/uploads/cvs/*
 !backend/uploads/cvs/.gitkeep
+backend/uploads/recordings/
 
 # IDEs & OS
 .vscode/

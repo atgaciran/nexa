@@ -1,6 +1,6 @@
 import os
 from typing import List, Union
-from pydantic import AnyHttpUrl, Field, validator
+from pydantic import AnyHttpUrl, Field, SecretStr, validator
 from pydantic_settings import BaseSettings
 
 
@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "nexa_db"
     
     # AI / Unlimited-OCR Engine Configuration
-    OCR_ENGINE: str = "auto"  # "sglang", "transformers", or "auto"
+    OCR_ENGINE: str = "auto"  # "sglang", "transformers", "deepseek", or "auto"
+    DEEPSEEK_API_KEY: SecretStr = SecretStr("")
     SGLANG_OCR_URL: str = "http://127.0.0.1:10000"
     OCR_CONNECT_TIMEOUT_SEC: float = Field(default=3, gt=0)
     OCR_READ_TIMEOUT_SEC: float = Field(default=45, gt=0)

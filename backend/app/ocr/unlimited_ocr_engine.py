@@ -1,5 +1,7 @@
 import base64
 import logging
+import re
+from pathlib import Path
 from typing import List, NamedTuple
 import requests
 import pymupdf  # PyMuPDF for fallback text extraction
@@ -15,6 +17,11 @@ class OCRUnavailableError(RuntimeError):
 
 class OCRTimeoutError(OCRUnavailableError):
     pass
+
+
+DEEPSEEK_OCR_URL = "https://api.deepseek.com/v1/tools/ocr"
+DEEPSEEK_LAYOUT_TAG = re.compile(r"<[｜|]box[｜|]>\s*\[\[[^\]]+\]\]\s*<[｜|]/box[｜|]>")
+DEEPSEEK_REF_TAG = re.compile(r"<[｜|]/?ref[｜|]>")
 
 
 class OCRExtraction(NamedTuple):
@@ -77,6 +84,52 @@ class UnlimitedOCREngine:
             raise OCRUnavailableError("The OCR model returned no text.")
         return OCRExtraction(raw_text, self.model_name)
 
+    def _call_deepseek(self, original_file: str) -> OCRExtraction:
+        key = settings.DEEPSEEK_API_KEY.get_secret_value().strip()
+        if not key:
+            raise OCRUnavailableError("DeepSeek OCR API key is missing.")
+        path = Path(original_file)
+        try:
+            with path.open("rb") as document, requests.post(
+                DEEPSEEK_OCR_URL,
+                headers={"Authorization": f"Bearer {key}"},
+                data={"purpose": "text_recognition"},
+                files={"file": (path.name, document)},
+                timeout=(settings.OCR_CONNECT_TIMEOUT_SEC, 185),
+                allow_redirects=False,
+            ) as response:
+                if response.status_code in (408, 504):
+                    raise OCRTimeoutError("DeepSeek OCR timed out.")
+                if response.status_code == 402:
+                    raise OCRUnavailableError("DeepSeek OCR account balance is insufficient.")
+                if response.status_code != 200:
+                    raise OCRUnavailableError(f"DeepSeek OCR returned HTTP {response.status_code}.")
+                payload = response.json()
+        except requests.Timeout:
+            raise OCRTimeoutError("DeepSeek OCR timed out.") from None
+        except requests.RequestException:
+            raise OCRUnavailableError("DeepSeek OCR could not be reached or returned invalid data.") from None
+
+        if not isinstance(payload, dict):
+            raise OCRUnavailableError("DeepSeek OCR returned an invalid response.")
+        if "error" in payload:
+            error = payload["error"]
+            if isinstance(error, dict) and error.get("code") == "gateway_timeout_error":
+                raise OCRTimeoutError("DeepSeek OCR timed out.")
+            raise OCRUnavailableError("DeepSeek OCR could not process this document.")
+        pages = payload.get("pages")
+        if not isinstance(pages, list) or not pages or any(
+            not isinstance(page, dict) or not isinstance(page.get("text"), str) for page in pages
+        ):
+            raise OCRUnavailableError("DeepSeek OCR returned no readable pages.")
+        text = "\n\n".join(
+            DEEPSEEK_REF_TAG.sub("", DEEPSEEK_LAYOUT_TAG.sub("", page["text"])).strip()
+            for page in pages
+        ).strip()
+        if not text:
+            raise OCRUnavailableError("DeepSeek OCR returned no text.")
+        return OCRExtraction(text, "DeepSeek OCR")
+
     def _call_fallback_extractor(self, image_paths: List[str], original_file: str = "") -> OCRExtraction:
         """
         Fast fallback parser using PyMuPDF text & structure extraction
@@ -100,6 +153,9 @@ class UnlimitedOCREngine:
         """
         Main entry point to perform OCR parsing on prepared document page images.
         """
+        if self.mode == "deepseek":
+            return self._call_deepseek(original_file)
+
         if not image_paths:
             raise ValueError("No images provided for OCR parsing.")
 

@@ -20,6 +20,14 @@ import type {
 type FastApiValidationError = { loc?: Array<string | number>; msg?: string };
 type ApiErrorBody = { detail?: string | FastApiValidationError[] };
 
+export type ApplicantCvFilters = {
+  location: string;
+  skills: string;
+  min_experience: string;
+  education: string;
+  cv_text: string;
+};
+
 function formatApiError(body: ApiErrorBody, status: number): string {
   if (typeof body.detail === 'string' && body.detail.trim()) {
     return body.detail;
@@ -220,6 +228,16 @@ export const api = {
   deleteUser: (id: string) => request<void>(`/users/${id}`, { method: 'DELETE' }),
 
   listApplicants: () => request<ApiApplicant[]>('/applicants').then((items) => items.map(toApplicant)),
+  getApplicant: (id: string, signal?: AbortSignal) =>
+    request<ApiApplicant>(`/applicants/${id}`, { signal }).then(toApplicant),
+  filterApplicantsByCv: (filters: ApplicantCvFilters, limit: number, offset: number, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (value.trim()) params.set(key, value.trim());
+    }
+    return request<ApiApplicant[]>(`/applicants?${params}`, { signal })
+      .then((items) => items.map(toApplicant));
+  },
   createApplicant: (data: Omit<Applicant, 'id' | 'createdAt' | 'evaluations'>) =>
     request<ApiApplicant>('/applicants', { method: 'POST', body: JSON.stringify(data) }).then(toApplicant),
   updateApplicant: (id: string, data: Partial<Applicant>) =>

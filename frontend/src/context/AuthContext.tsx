@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import { Role, User, Applicant, Exam, ExamAssignment, EvaluationCriteria, Interview } from '@/types';
 import { api, toUser } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
@@ -18,6 +18,7 @@ interface AuthContextType {
   setCurrentRole: (role: Role) => void;
   users: User[];
   applicants: Applicant[];
+  loadApplicant: (id: string, signal: AbortSignal) => Promise<void>;
   currentApplicant?: Applicant;
   exams: Exam[];
   examAssignments: ExamAssignment[];
@@ -72,6 +73,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isHydrating, setIsHydrating] = useState<boolean>(false);
   const [users, setUsers] = useState<User[]>([]);
   const [applicants, setApplicants] = useState<Applicant[]>([]);
+  const loadApplicant = useCallback(async (id: string, signal: AbortSignal) => {
+    const applicant = await api.getApplicant(id, signal);
+    if (!signal.aborted) {
+      setApplicants(previous => previous.some(item => item.id === id) ? previous : [...previous, applicant]);
+    }
+  }, []);
   const [exams, setExams] = useState<Exam[]>([]);
   const [examAssignments, setExamAssignments] = useState<ExamAssignment[]>([]);
   const [criteria, setCriteria] = useState<EvaluationCriteria[]>([]);
@@ -500,6 +507,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCurrentRole,
         users,
         applicants,
+        loadApplicant,
         currentApplicant,
         exams,
         examAssignments,

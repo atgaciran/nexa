@@ -19,8 +19,23 @@ from app.services.auth_service import AuthService
 router = APIRouter()
 
 @router.get("/", response_model=List[ApplicantResponse])
-async def list_applicants(search: Optional[str] = None, status_filter: Optional[str] = Query(None, alias="status"), position: Optional[str] = None, limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0), _: Dict[str, Any] = Depends(get_current_evaluator)) -> Any:
-    return await ApplicantService.list_applicants(search, status_filter, position, limit, offset)
+async def list_applicants(
+    search: Optional[str] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    position: Optional[str] = None,
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    location: Optional[str] = Query(None, max_length=150),
+    skills: Optional[str] = Query(None, max_length=300),
+    min_experience: Optional[float] = Query(None, ge=0, le=80),
+    education: Optional[str] = Query(None, max_length=150),
+    cv_text: Optional[str] = Query(None, max_length=150),
+    _: Dict[str, Any] = Depends(get_current_evaluator),
+) -> Any:
+    return await ApplicantService.list_applicants(
+        search, status_filter, position, limit, offset, location=location, skills=skills,
+        min_experience=min_experience, education=education, cv_text=cv_text,
+    )
 
 @router.post("/", response_model=ApplicantResponse, status_code=status.HTTP_201_CREATED)
 async def create_applicant(applicant: ApplicantCreate, _: Dict[str, Any] = Depends(get_current_admin)) -> Any:

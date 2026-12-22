@@ -11,12 +11,24 @@ import { ApplicantComment, ApplicantStatus, ExamReview, OcrResult } from "@/type
 
 type TabKey = "general" | "exams" | "evaluations" | "meetings" | "comments";
 
+function formatCvExperience(data: OcrResult["parsedData"]) {
+  const months = data.experience_months;
+  if (typeof months === "number" && Number.isFinite(months) && months >= 0) {
+    const years = Math.floor(months / 12);
+    const remainder = months % 12;
+    return { years, months: remainder };
+  }
+  const years = data.experience_years ?? data.experienceYears;
+  return typeof years === "number" && Number.isFinite(years) ? { years, months: 0 } : null;
+}
+
 function CandidateDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
   const toast = useToast();
   const {
     applicants,
+    loadApplicant,
     updateApplicant,
     deleteApplicant,
     updateApplicantStatus,
@@ -33,6 +45,15 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
 
   const listPath = currentRole === "TEKNIK_SORUMLU" ? "/tech-candidate" : "/candidate";
   const applicant = applicants.find((a) => a.id === resolvedParams.id);
+  const [failedApplicantId, setFailedApplicantId] = useState<string | null>(null);
+  useEffect(() => {
+    if (isHydrating || applicant) return;
+    const controller = new AbortController();
+    void loadApplicant(resolvedParams.id, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setFailedApplicantId(resolvedParams.id);
+    });
+    return () => controller.abort();
+  }, [applicant, isHydrating, loadApplicant, resolvedParams.id]);
 
   const [activeTab, setActiveTab] = useState<TabKey>("general");
   const [isEditing, setIsEditing] = useState(false);
@@ -54,6 +75,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   // CV İndirme & İsteğe Bağlı AI OCR Analizi State
   const [ocrOpen, setOcrOpen] = useState(false);
   const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
+  const cvExperience = ocrResult ? formatCvExperience(ocrResult.parsedData) : null;
   const [ocrNotFound, setOcrNotFound] = useState(false);
   const [isLoadingOcr, setIsLoadingOcr] = useState(false);
   const [isDownloadingCv, setIsDownloadingCv] = useState(false);
@@ -115,7 +137,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
     };
   }, [applicant?.id]);
 
-  if (isHydrating && !applicant) {
+  if (!applicant && (isHydrating || failedApplicantId !== resolvedParams.id)) {
     return <DetailSkeleton />;
   }
 
@@ -628,12 +650,13 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                             <span className="font-semibold">{String(ocrResult.parsedData.location)}</span>
                           </div>
                         )}
-                        {(ocrResult.parsedData.experience_years ?? ocrResult.parsedData.experienceYears) !== undefined &&
-                          (ocrResult.parsedData.experience_years ?? ocrResult.parsedData.experienceYears) !== null && (
+                        {cvExperience && (
                             <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
                               <span className="text-gray-500 block">Deneyim</span>
                               <span className="font-semibold">
-                                {String(ocrResult.parsedData.experience_years ?? ocrResult.parsedData.experienceYears)} yıl
+                                {cvExperience.years > 0 && <>{cvExperience.years} <span>yıl</span></>}
+                                {cvExperience.years > 0 && cvExperience.months > 0 && " "}
+                                {(cvExperience.months > 0 || cvExperience.years === 0) && <>{cvExperience.months} <span>ay</span></>}
                               </span>
                             </div>
                           )}

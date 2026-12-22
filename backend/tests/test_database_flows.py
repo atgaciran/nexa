@@ -7,11 +7,12 @@ import tempfile
 import unittest
 from contextlib import asynccontextmanager
 from uuid import uuid4
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 import jwt
 import pymupdf
+from pydantic import SecretStr
 
 from app.core.config import settings
 from app.core.security import create_access_token
@@ -195,6 +196,75 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(latest['id'], result['ocrResult']['id'])
                 download = await self.client.get(f'/api/v1/ocr/download-cv/{self.applicant_id}', headers=self.headers())
                 self.assertEqual(download.content, text_pdf)
+
+    async def test_deepseek_upload_uses_original_file_and_handles_provider_timeout(self):
+        with pymupdf.open() as pdf:
+            pdf.new_page()
+            content = pdf.tobytes()
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status_code = 200
+        response.json.return_value = {"pages": [{
+            "text": "## Çankaya / Ankara\n<｜ref｜>Python<｜/ref｜><｜box｜>[[1, 2, 3, 4]]<｜/box｜>\n"
+                    "İŞ VE STAJ DENEYİMLERİ\nT3 Vakfı\nAğustos 2024 - Eylül 2024",
+        }]}
+        path = f'/ocr/upload-cv/{self.applicant_id}'
+        with tempfile.TemporaryDirectory() as directory, patch.multiple(
+            settings, UPLOAD_DIR=directory, DEEPSEEK_API_KEY=SecretStr("test-key"),
+        ), patch.object(ocr_engine, 'mode', 'deepseek'), patch(
+            'app.ocr.unlimited_ocr_engine.requests.post', return_value=response,
+        ) as post, patch(
+            'app.ocr.preprocessor.DocumentPreprocessor.prepare_document_pages',
+            side_effect=AssertionError('DeepSeek should receive the original document'),
+        ):
+            result = await self.request('POST', path, files={'file': ('scan.pdf', content, 'application/pdf')})
+            record = result['ocrResult']
+            self.assertEqual(record['modelVersion'], 'DeepSeek OCR')
+            self.assertEqual(record['parsedData']['location'], 'Ankara')
+            self.assertEqual(record['parsedData']['skills'], ['Python'])
+            self.assertEqual(record['parsedData']['experience_months'], 1)
+            filters = {'location': 'Ankara', 'min_experience': 1 / 12, 'search': 'fixture-'}
+            found = await self.request('GET', '/applicants/', params=filters)
+            self.assertIn(str(self.applicant_id), {row['id'] for row in found})
+            too_short = await self.request('GET', '/applicants/', params={**filters, 'min_experience': 2 / 12})
+            self.assertNotIn(str(self.applicant_id), {row['id'] for row in too_short})
+            self.assertNotIn('[[', record['rawText'])
+            self.assertEqual(post.call_args.args[0], 'https://api.deepseek.com/v1/tools/ocr')
+            self.assertEqual(post.call_args.kwargs['data'], {'purpose': 'text_recognition'})
+            self.assertEqual(post.call_args.kwargs['files']['file'][0], 'resume.pdf')
+            response.json.return_value = {'error': {'code': 'gateway_timeout_error'}}
+            await self.request('POST', path, expected=504, files={'file': ('scan.pdf', content, 'application/pdf')})
+            latest = await self.request('GET', f'/ocr/results/{self.applicant_id}')
+            self.assertEqual(latest['id'], record['id'])
+            with patch.object(settings, 'DEEPSEEK_API_KEY', SecretStr("")):
+                await self.request('POST', path, expected=503, files={'file': ('scan.pdf', content, 'application/pdf')})
+            self.assertEqual(post.call_count, 2)
+
+    async def test_cv_filters_use_latest_result_before_pagination(self):
+        candidate = await self.candidate_fixture()
+        insert = sql_registry.get('insert_ocr_result')
+        await self.conn.fetchrow(insert, candidate['id'], 'Cloud AWS certification', {
+            'location': 'İstanbul, Türkiye', 'skills': ['Python', 'Docker'],
+            'experience_years': 5, 'education': ['Example University'],
+        }, 1, 'Test OCR', 1)
+        older = await self.conn.fetchrow(insert, self.applicant_id, 'Cloud AWS certification', {
+            'location': 'İstanbul', 'skills': ['Python', 'Docker'], 'experience_years': 5,
+            'education': ['Example University'],
+        }, 1, 'Test OCR', 1)
+        await self.conn.execute(
+            "UPDATE resumes_ocr SET created_at = created_at - interval '1 day' WHERE id=$1", older['id'],
+        )
+        await self.conn.fetchrow(insert, self.applicant_id, 'Cloud AWS certification', {
+            'location': 'Ankara', 'skills': ['Python'], 'experience_years': 2,
+        }, 1, 'Test OCR', 1)
+        filters = {'location': 'istanbul', 'skills': 'python, Docker', 'min_experience': 3,
+                   'education': 'example university', 'cv_text': 'AWS certification', 'limit': 1}
+        rows = await self.request('GET', '/applicants/', params=filters)
+        self.assertEqual([row['id'] for row in rows], [candidate['id']])
+        self.assertEqual(await self.request('GET', '/applicants/', params={**filters, 'offset': 1}), [])
+        await self.request('GET', '/applicants/', params=filters, role='ADAY', expected=403)
+        excluded = await self.request('GET', '/applicants/', params={**filters, 'min_experience': 6})
+        self.assertEqual(excluded, [])
 
     async def test_seed_is_idempotent(self):
         from app.db import seed_db
@@ -397,6 +467,13 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(file_resp.status_code, 200)
             self.assertEqual(file_resp.content, sample_bytes)
+            download = await self.client.get(
+                f'/api/v1/interviews/recordings/{created["id"]}/file',
+                params={'download': 'true'}, headers=self.headers('TEKNIK_SORUMLU'),
+            )
+            self.assertEqual(download.status_code, 200)
+            self.assertTrue(download.headers['content-disposition'].startswith('attachment;'))
+            self.assertEqual(download.content, sample_bytes)
 
             await self.request('DELETE', f'/interviews/recordings/{created["id"]}', role='ADMIN', expected=204)
             after_delete = await self.request('GET', f'/interviews/{meeting["id"]}/recordings', role='ADMIN')

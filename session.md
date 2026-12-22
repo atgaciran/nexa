@@ -6,6 +6,17 @@ Bu dosya, Nexa projesi süresince gerçekleştirilen tüm geliştirme oturumlar�
 
 ## CURRENT SQL TASK OWNERSHIP (supersedes older general checklist)
 
+### 22 Aralık 2026 — Son sprint: kayıt migrasyonu, DeepSeek OCR ve CV filtreleri
+
+- Yerel `nexa_db` üzerinde yalnızca `interview_recordings` tablosu ve ilgili indeks uygulandı. Video yükleme dizini Git kapsamı dışında tutuluyor. Tolga'nın 25 testlik paketi migrasyondan sonra bu makinede de geçti.
+- DeepSeek'in doğrudan PDF/görsel OCR endpoint'i eklendi. Mevcut yerel ayarlar korunuyor. DeepSeek'i seçmek için `backend/.env` içinde `DEEPSEEK_API_KEY` alanını doldurup `OCR_ENGINE=deepseek` ayarlayın ve backend'i yeniden başlatın. Bu mod CV dosyasını DeepSeek'e gönderir. Sağlayıcıya gerçek çağrıyla doğrulama için kişisel veri içermeyen örnek bir CV kullanın. API anahtarı Git'e eklenmez.
+- Aday Yönetimi ekranındaki CV filtreleri, adayın en güncel OCR sonucuna göre konum, virgülle ayrılan beceriler, minimum deneyim, eğitim ve ham metinde arama sunar. Tüm seçili koşullar birlikte uygulanır. SQL filtreleri sayfalama öncesinde çalışır ve eşleşen bir adayın detayı ilk yüklenen listede bulunmasa da açılabilir.
+- Son yeniden çalıştırmada `NEXA_TEST_DB=1` ile 32 backend testi geçti. Next.js production derlemesi başarılı oldu. FastAPI ve Next.js yeniden başlatıldı, `/health` PostgreSQL bağlantısını ve DeepSeek modunu doğruladı. Next.js API yönlendirmesi de HTTP 200 döndü. DeepSeek zaman aşımı ve eksik anahtar senaryoları taklit sağlayıcı yanıtlarıyla test edildi.
+- Geçici PostgreSQL ortamıyla production tarayıcı provasında TR/EN, İstanbul ve Python filtrelerinin Ankara kaydını dışarıda bırakması ve ilk sayfada olmayan aday detayının açılması doğrulandı. Ayrı kayıt provasında sentetik görüntüyle tarayıcı kaydı, yükleme, oynatma, indirme ve silme geçti.
+- Gerçek DeepSeek çağrısı iki sayfalık CV ile tekrarlandı. İletişim bölümünden Ankara, iş ve staj tarih aralıklarından toplam 2 ay çıkarıldı. Ankara ve minimum 2 ay birlikte eşleşti. Ankara ve minimum 3 ay ile İstanbul ve minimum 2 ay ayrı ayrı denendi ve ikisi de adayı dışarıda bıraktı. Test adayı ve test CV'si geçiciydi. Ayrıştırıcı testlerinde Ağustos 2024–Eylül 2024 aralığı 1 ay, 2023–2028 aralığı 5 yıl olarak doğrulandı.
+- Aday detayı deneyimi yıl ve ay olarak gösterir. Aday listesindeki minimum deneyim alanı yıl veya ay kabul eder. Eski OCR kayıtlarını yeni konum ve deneyim alanlarıyla güncellemek için adayın CV'yi yeniden yüklemesi gerekir. Mevcut kayıtlar toplu olarak yeniden işlenmedi.
+- **Tolga için devir notu.** Bu sprintte OCR veya CV filtreleri için kalan bir frontend/backend geliştirmesi yok. RTX 4060 ile yerel CUDA OCR doğrulaması aşağıdaki oturumda tamamlandı. Sunumdan önce iki cihazla HTTPS üzerinden gerçek LiveKit görüşmesi, kamera/mikrofon ve görüşme kaydı akışını birlikte prova edelim. Bu son yeniden çalıştırmada iki cihazlı prova yapılmadı.
+
 ### 22 Aralık 2026 — Tolga devir doğrulamaları (yerel DB migrasyonu + RTX 4060 CUDA Unlimited-OCR-2)
 
 - **Yerel `nexa_db` artımlı şema güncellemesi ve 24/24 test:** Mevcut veritabanında `01_init_schema.sql` baştan çalıştırılmadan yalnızca eksik artımlı DDL blokları uygulandı (`exam_assignments.answers` sütunu, `applicant_comments` tablosu ve `uq_exam_assignments_open_attempt` koşullu benzersiz indeksi; çakışan açık deneme sayısı `0`). Ardından `NEXA_TEST_DB=1` ile tüm backend test paketi çalıştırıldı ve **24/24 test OK** (`16.960s`) olarak doğrulandı.
