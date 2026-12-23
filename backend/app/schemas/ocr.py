@@ -19,5 +19,5 @@ class OCRResultResponse(ApiModel):
 class CVUploadResponse(ApiModel):
     applicant_id: UUID
     file_path: str
-    ocr_result: OCRResultResponse
+    ocr_result: Optional[OCRResultResponse] = None
     updated_applicant: Dict[str, Any]

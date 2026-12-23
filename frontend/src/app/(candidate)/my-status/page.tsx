@@ -34,7 +34,7 @@ export default function CandidateDashboardPage() {
     try {
       await api.uploadApplicantCv(currentApplicant.id, file);
       setUploadedFileName(file.name);
-      toast.success("Özgeçmişiniz (CV) yüklendi ve analiz edildi.");
+      toast.success("Özgeçmişiniz (CV) başarıyla yüklendi.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "CV yüklenirken bir hata oluştu.");
     } finally {
