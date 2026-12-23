@@ -1,9 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.events import event_hub
 from app.db.session import db
 from app.db.sql_loader import sql_registry
 from app.api.v1.api import api_router
@@ -60,6 +61,21 @@ if settings.BACKEND_CORS_ORIGINS:
 
 # Include API v1 router
 app.include_router(api_router, prefix=settings.API_V1_STR)
+
+
+@app.middleware("http")
+async def broadcast_mutations_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if (
+        request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and 200 <= response.status_code < 300
+        and request.url.path.startswith(settings.API_V1_STR)
+        and not request.url.path.endswith(("/auth/login", "/token"))
+    ):
+        parts = request.url.path[len(settings.API_V1_STR):].strip("/").split("/")
+        topic = parts[0] if parts and parts[0] else "all"
+        event_hub.publish(topic)
+    return response
 
 
 @app.get("/", tags=["Health Check"])

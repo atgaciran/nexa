@@ -135,15 +135,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const currentApplicant: Applicant | undefined =
     applicants.find(a => a.email === currentUser.email) || (currentRole === 'ADAY' ? applicants[0] : undefined);
 
-  // Aktif oturum verilerini PostgreSQL + FastAPI backend'den yükle
+  // Aktif oturum verilerini PostgreSQL + FastAPI backend'den yükle + canlı senkronizasyon (SSE + Focus + Polling)
   useEffect(() => {
     if (sessionVersion === 0 || typeof document === 'undefined' || !document.cookie.includes('token=')) {
       return;
     }
 
     let cancelled = false;
-    setIsHydrating(true);
-    const hydrate = async () => {
+    let inFlight = false;
+    let pendingSilentRefresh = false;
+    let debounceTimer: number | null = null;
+
+    const hydrate = async (silent = false) => {
+      if (inFlight) {
+        if (silent) pendingSilentRefresh = true;
+        return;
+      }
+      inFlight = true;
+      if (!silent) setIsHydrating(true);
       try {
         if (currentRole === 'ADAY') {
           const [applicant, assignments, meetings] = await Promise.all([
@@ -175,14 +184,64 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!cancelled) setUsers(userData);
         }
       } catch (error) {
-        if (!cancelled) reportApiError(error, 'Sunucu verileri yüklenemedi.');
+        if (!cancelled && !silent) reportApiError(error, 'Sunucu verileri yüklenemedi.');
       } finally {
-        if (!cancelled) setIsHydrating(false);
+        inFlight = false;
+        if (!cancelled && !silent) setIsHydrating(false);
+        if (!cancelled && pendingSilentRefresh) {
+          pendingSilentRefresh = false;
+          void hydrate(true);
+        }
       }
     };
-    void hydrate();
+
+    const scheduleSilentRefresh = () => {
+      if (cancelled) return;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (!cancelled && document.cookie.includes('token=')) {
+          void hydrate(true);
+        }
+      }, 300);
+    };
+
+    void hydrate(false);
+
+    // 1. Gerçek zamanlı SSE bağlantısı (anlık güncelleme)
+    let eventSource: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      try {
+        eventSource = new EventSource('/api/v1/events/stream', { withCredentials: true });
+        eventSource.addEventListener('refresh', scheduleSilentRefresh);
+      } catch {
+        // SSE desteklenmiyorsa polling + focus yedek olarak çalışır
+      }
+    }
+
+    // 2. Sekmeye geri dönünce anında sessiz yenileme
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleSilentRefresh();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    // 3. Yedek periyodik arka plan yenileme (12 sn)
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void hydrate(true);
+      }
+    }, 12_000);
+
     return () => {
       cancelled = true;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      eventSource?.close();
     };
   }, [currentRole, sessionVersion]);
 
