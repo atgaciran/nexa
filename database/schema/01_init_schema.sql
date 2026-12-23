@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS exam_assignments (
     score NUMERIC(5,2),
     answers JSONB NOT NULL DEFAULT '{}'::JSONB,
     assigned_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    started_at TIMESTAMP WITH TIME ZONE,
     completed_at TIMESTAMP WITH TIME ZONE
 );
 

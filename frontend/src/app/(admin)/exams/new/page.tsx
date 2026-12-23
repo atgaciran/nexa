@@ -15,7 +15,6 @@ export default function NewExamPage() {
   const [type, setType] = useState<ExamType>("INGILIZCE");
   const [description, setDescription] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(30);
-  const [passingScore, setPassingScore] = useState(70);
 
   const [questions, setQuestions] = useState<ExamQuestion[]>([
     {
@@ -78,7 +77,7 @@ export default function NewExamPage() {
       description,
       durationMinutes: Number(durationMinutes),
       questionCount: questions.length,
-      passingScore: Number(passingScore),
+      passingScore: 0,
       questions,
     });
 
@@ -102,8 +101,8 @@ export default function NewExamPage() {
         <h1 className="text-xl font-bold text-black">Yeni Sınav Oluştur</h1>
       </div>
 
-      {/* Sınav Ayarları Kartı (Tür, Süre, Geçme Notu) */}
-      <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Sınav Ayarları Kartı (Tür ve Süre) */}
+      <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <label className="block text-xs font-bold text-gray-800">
             Sınav Türü <span className="text-red-500">*</span>
@@ -137,28 +136,6 @@ export default function NewExamPage() {
               dakika
             </span>
           </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="block text-xs font-bold text-gray-800">
-            Geçme Notu (Opsiyonel)
-          </label>
-          <div className="relative">
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={passingScore}
-              onChange={(e) => setPassingScore(Number(e.target.value))}
-              className="w-full border border-gray-300 rounded-lg pl-3 pr-8 py-2 text-sm font-medium bg-gray-50/70 text-gray-900 outline-none focus:bg-white focus:border-[#0d428c] focus:ring-2 focus:ring-[#0d428c]/15 transition-all"
-            />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500 pointer-events-none">
-              %
-            </span>
-          </div>
-          <p className="text-[11px] text-gray-500">
-            Adayın başarılı sayılması için gereken en düşük puan.
-          </p>
         </div>
       </div>
 

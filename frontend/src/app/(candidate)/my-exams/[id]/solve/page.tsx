@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, use, Suspense } from "react";
+import React, { useCallback, useEffect, useRef, useState, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
@@ -12,6 +12,17 @@ interface SolveQuestion {
   id: string;
   text: string;
   options: string[];
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 function CandidateSolveExamContent({
@@ -29,14 +40,50 @@ function CandidateSolveExamContent({
   const [currentPage, setCurrentPage] = useState(1);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [isSaved, setIsSaved] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [remoteQuestions, setRemoteQuestions] = useState<SolveQuestion[] | null>(null);
+  const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const autoSubmittedRef = useRef(false);
+
+  const assignmentId = assignment?.id;
+  const answersStorageKey = assignmentId ? `nexa_exam_answers_${assignmentId}` : null;
+
+  // Daha önce işaretlenen cevapları (refresh sonrası) geri yükle
   useEffect(() => {
-    if (!assignment) return;
+    if (!answersStorageKey) return;
+    try {
+      const saved = window.localStorage.getItem(answersStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object") {
+          setAnswers(parsed);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [answersStorageKey]);
+
+  // İşaretlenen cevapları anlık sakla
+  useEffect(() => {
+    if (!answersStorageKey || isSaved) return;
+    try {
+      window.localStorage.setItem(answersStorageKey, JSON.stringify(answers));
+    } catch {
+      // ignore storage errors
+    }
+  }, [answers, answersStorageKey, isSaved]);
+
+  useEffect(() => {
+    if (!assignmentId || isSaved) return;
     let cancelled = false;
     setLoadError(null);
-    void api.getExamForSolving(assignment.id)
+    void api.getExamForSolving(assignmentId)
       .then((result) => {
         if (cancelled) return;
         setRemoteQuestions(result.questions.map((question) => ({
@@ -44,6 +91,15 @@ function CandidateSolveExamContent({
           text: question.questionText,
           options: question.options,
         })));
+        const mins = result.exam?.durationMinutes;
+        if (typeof mins === "number" && mins > 0) {
+          setDurationMinutes(mins);
+        }
+        if (typeof result.remainingSeconds === "number") {
+          setRemainingSeconds(Math.max(0, result.remainingSeconds));
+        } else if (typeof mins === "number" && mins > 0) {
+          setRemainingSeconds(mins * 60);
+        }
       })
       .catch((error) => {
         if (cancelled) return;
@@ -52,7 +108,50 @@ function CandidateSolveExamContent({
     return () => {
       cancelled = true;
     };
-  }, [assignment]);
+  }, [assignmentId, isSaved]);
+
+  const submitCurrentExam = useCallback(
+    async (autoSubmitted = false) => {
+      if (!assignmentId || isSaved || isSubmitting) return;
+      setIsSubmitting(true);
+      try {
+        const result = await api.submitExam(assignmentId, answersRef.current);
+        completeExam(assignmentId, result.score ?? 0);
+        try {
+          if (answersStorageKey) window.localStorage.removeItem(answersStorageKey);
+        } catch {
+          // ignore storage errors
+        }
+        toast.success(
+          autoSubmitted
+            ? "Süre doldu, cevaplarınız otomatik olarak kaydedildi."
+            : "Sınav cevaplarınız kaydedildi ve puanlandı."
+        );
+        setIsSaved(true);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Sınav gönderilemedi.");
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [answersStorageKey, assignmentId, completeExam, isSaved, isSubmitting, toast]
+  );
+
+  // Canlı geri sayım sayacı
+  useEffect(() => {
+    if (remainingSeconds === null || isSaved || loadError) return;
+    if (remainingSeconds <= 0) {
+      if (!autoSubmittedRef.current) {
+        autoSubmittedRef.current = true;
+        void submitCurrentExam(true);
+      }
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [remainingSeconds, isSaved, loadError, submitCurrentExam]);
 
   if (isHydrating && !assignment) {
     return (
@@ -74,7 +173,7 @@ function CandidateSolveExamContent({
     );
   }
 
-  if (loadError) {
+  if (loadError && !isSaved) {
     return (
       <div className="p-8 text-center bg-white rounded shadow max-w-xl mx-auto mt-8 space-y-3">
         <h2 className="text-lg font-bold text-red-700">Sınav yüklenemedi</h2>
@@ -110,28 +209,51 @@ function CandidateSolveExamContent({
     );
   }
 
-  const handleSelectOption = (optIndex: number) => {
-    setAnswers((prev) => ({
-      ...prev,
-      [String(currentQ.id)]: optIndex,
-    }));
+  const currentQKey = String(currentQ.id);
+  const currentSelected = answers[currentQKey];
+  const answeredCount = Object.keys(answers).length;
+  const blankCount = totalQuestions - answeredCount;
+
+  const handleToggleOption = (optIndex: number) => {
+    setAnswers((prev) => {
+      if (prev[currentQKey] === optIndex) {
+        const next = { ...prev };
+        delete next[currentQKey];
+        return next;
+      }
+      return {
+        ...prev,
+        [currentQKey]: optIndex,
+      };
+    });
+  };
+
+  const handleClearCurrentAnswer = () => {
+    setAnswers((prev) => {
+      if (!(currentQKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[currentQKey];
+      return next;
+    });
   };
 
   const handleSave = async () => {
-    try {
-      const result = await api.submitExam(assignment.id, answers);
-      completeExam(assignment.id, result.score ?? 0);
-      toast.success("Sınav cevaplarınız kaydedildi ve puanlandı.");
-      setIsSaved(true);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Sınav gönderilemedi.");
+    if (blankCount > 0) {
+      const ok = window.confirm(
+        `${blankCount} soru boş bırakıldı. Sınavı bu şekilde tamamlamak istediğinize emin misiniz?`
+      );
+      if (!ok) return;
     }
+    await submitCurrentExam(false);
   };
+
+  const isLowTime = remainingSeconds !== null && remainingSeconds <= 60;
+  const isWarningTime = remainingSeconds !== null && remainingSeconds > 60 && remainingSeconds <= 300;
 
   return (
     <main className="flex-1 p-6">
-      {/* Geri Butonu ve Başlık */}
-      <div className="w-full max-w-3xl mx-auto mb-6">
+      {/* Geri Butonu, Başlık ve Canlı Süre */}
+      <div className="w-full max-w-3xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             onClick={() => router.back()}
@@ -144,6 +266,24 @@ function CandidateSolveExamContent({
           </button>
           <h1 className="text-2xl font-bold tracking-tight text-black">Sınav Çözümü</h1>
         </div>
+
+        {!isSaved && remainingSeconds !== null && (
+          <div
+            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-sm font-bold tabular-nums ${
+              isLowTime
+                ? "bg-rose-50 text-rose-700 border-rose-300 animate-pulse"
+                : isWarningTime
+                ? "bg-amber-50 text-amber-800 border-amber-300"
+                : "bg-blue-50 text-[#0d428c] border-blue-200"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Kalan Süre:</span>
+            <span>{formatCountdown(remainingSeconds)}</span>
+          </div>
+        )}
       </div>
 
       <div className="max-w-3xl mx-auto">
@@ -154,6 +294,7 @@ function CandidateSolveExamContent({
           </div>
           <div className="text-center text-gray-600 text-sm">
             {assignment.examType} Değerlendirmesi • Toplam {totalQuestions} Soru
+            {durationMinutes ? ` • ${durationMinutes} dk` : ""}
           </div>
         </div>
 
@@ -171,85 +312,112 @@ function CandidateSolveExamContent({
             </Button>
           </div>
         ) : (
-          <div className="bg-white rounded shadow p-6 mb-6 border border-gray-200">
-            <div className="mb-4 font-semibold text-black">
-              {currentPage}. Soru:
-            </div>
+          <div className="bg-white rounded shadow p-6 mb-6 border border-gray-200 flex flex-col h-[520px]">
+            {/* Soru ve Şıklar (sabit yüksekliğin üst esnek alanı) */}
+            <div className="flex-1 overflow-y-auto pr-1">
+              <div className="mb-4 font-semibold text-black">
+                {currentPage}. Soru:
+              </div>
 
-            <div className="mb-6">
               <p className="text-sm text-gray-800 font-medium mb-4">{currentQ.text}</p>
 
-              <div className="space-y-2">
-                {currentQ.options.map((opt, optIdx) => (
-                  <label
-                    key={optIdx}
-                    className={`flex items-center gap-3 p-3 rounded border text-sm cursor-pointer transition-colors ${
-                      answers[String(currentQ.id)] === optIdx
-                        ? "bg-blue-50 border-blue-500 font-semibold text-blue-900"
-                        : "bg-gray-50 border-gray-200 hover:bg-gray-100 text-gray-800"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`question-${currentQ.id}`}
-                      checked={answers[String(currentQ.id)] === optIdx}
-                      onChange={() => handleSelectOption(optIdx)}
-                      className="accent-[#0d428c] cursor-pointer"
-                    />
-                    <span>{opt}</span>
-                  </label>
-                ))}
+              <div className="space-y-2 pb-2">
+                {currentQ.options.map((opt, optIdx) => {
+                  const isSelected = currentSelected === optIdx;
+                  return (
+                    <button
+                      type="button"
+                      key={optIdx}
+                      onClick={() => handleToggleOption(optIdx)}
+                      aria-pressed={isSelected}
+                      className={`w-full text-left flex items-center gap-3 p-3 rounded border text-sm cursor-pointer transition-colors ${
+                        isSelected
+                          ? "bg-blue-50 border-blue-500 font-semibold text-blue-900"
+                          : "bg-gray-50 border-gray-200 hover:bg-gray-100 text-gray-800"
+                      }`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          isSelected ? "border-[#0d428c] bg-[#0d428c]" : "border-gray-400 bg-white"
+                        }`}
+                      >
+                        {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                      <span>{opt}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Pagination & Nav Butonları */}
-            <div className="flex justify-between items-center pt-4 border-t border-gray-200">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage((prev) => prev - 1)}
-              >
-                Önceki
-              </Button>
+            {/* Altta Sabit Navigasyon & Tamamlama Çubuğu */}
+            <div className="mt-auto pt-4 border-t border-gray-200 shrink-0 space-y-4 bg-white">
+              <div className="flex justify-between items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage((prev) => prev - 1)}
+                >
+                  Önceki
+                </Button>
 
-              <div className="flex gap-2">
-                {Array.from({ length: totalQuestions }, (_, i) => i + 1).map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    className={`w-8 h-8 rounded border text-sm cursor-pointer ${
-                      pageNum === currentPage
-                        ? "bg-gray-800 text-white font-bold"
-                        : answers[String(questions[pageNum - 1].id)] !== undefined
-                        ? "bg-blue-100 text-blue-800 border-blue-300"
-                        : "bg-white text-gray-800 border-gray-300"
-                    }`}
-                    onClick={() => setCurrentPage(pageNum)}
+                <div className="flex flex-wrap justify-center gap-2">
+                  {Array.from({ length: totalQuestions }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      className={`w-8 h-8 rounded border text-sm cursor-pointer ${
+                        pageNum === currentPage
+                          ? "bg-gray-800 text-white font-bold"
+                          : answers[String(questions[pageNum - 1].id)] !== undefined
+                          ? "bg-blue-100 text-blue-800 border-blue-300"
+                          : "bg-white text-gray-800 border-gray-300"
+                      }`}
+                      onClick={() => setCurrentPage(pageNum)}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      handleClearCurrentAnswer();
+                      if (currentPage < totalQuestions) {
+                        setCurrentPage((prev) => prev + 1);
+                      }
+                    }}
                   >
-                    {pageNum}
-                  </button>
-                ))}
+                    Boş Bırak
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={currentPage === totalQuestions}
+                    onClick={() => setCurrentPage((prev) => prev + 1)}
+                  >
+                    Sonraki
+                  </Button>
+                </div>
               </div>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={currentPage === totalQuestions}
-                onClick={() => setCurrentPage((prev) => prev + 1)}
-              >
-                Sonraki
-              </Button>
-            </div>
-
-            <div className="flex justify-end mt-6">
-              <Button
-                variant="save"
-                size="sm"
-                onClick={handleSave}
-                disabled={Object.keys(answers).length < totalQuestions}
-              >
-                Sınavı Tamamla & Kaydet
-              </Button>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100">
+                <span className="text-xs text-gray-600">
+                  Cevaplanan: <strong>{answeredCount}</strong> / {totalQuestions}
+                  {blankCount > 0 ? ` • Boş: ${blankCount}` : ""}
+                </span>
+                <Button
+                  variant="save"
+                  size="sm"
+                  onClick={() => void handleSave()}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? "Kaydediliyor..." : "Sınavı Tamamla & Kaydet"}
+                </Button>
+              </div>
             </div>
           </div>
         )}

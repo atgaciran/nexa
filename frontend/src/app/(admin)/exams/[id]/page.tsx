@@ -102,7 +102,7 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
   });
 
   const assignedApplicants = applicants.filter((a) => {
-    if (!openApplicantIds.has(a.id)) return false;
+    if (!assignedApplicantIds.has(a.id)) return false;
     const matchFirst = !rightFirstName || a.firstName.toLowerCase().includes(rightFirstName.toLowerCase());
     const matchLast = !rightLastName || a.lastName.toLowerCase().includes(rightLastName.toLowerCase());
     return matchFirst && matchLast;
@@ -508,23 +508,39 @@ function ExamDetailContent({ params }: { params: Promise<{ id: string }> }) {
             <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
               {assignedApplicants.length > 0 ? (
                 assignedApplicants.map((app) => {
-                  const checked = selectedToUnassign.includes(app.id);
+                  const hasOpenAttempt = openApplicantIds.has(app.id);
+                  const checked = hasOpenAttempt && selectedToUnassign.includes(app.id);
                   return (
                     <label
                       key={app.id}
-                      className={`flex items-center gap-2.5 px-2 py-1.5 rounded cursor-pointer transition-colors ${
-                        checked ? "bg-red-50" : "hover:bg-gray-200/50"
+                      title={!hasOpenAttempt ? "Tamamlanan sınav ataması kaldırılamaz" : undefined}
+                      className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded transition-colors ${
+                        !hasOpenAttempt
+                          ? "opacity-75 cursor-default"
+                          : checked
+                          ? "bg-red-50 cursor-pointer"
+                          : "hover:bg-gray-200/50 cursor-pointer"
                       }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleSelectRight(app.id)}
-                        className="w-4 h-4 rounded-full accent-[#B30000] cursor-pointer"
-                      />
-                      <span className="text-xs text-gray-900 font-medium">
-                        {app.firstName} {app.lastName}
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          disabled={!hasOpenAttempt}
+                          checked={checked}
+                          onChange={() => {
+                            if (hasOpenAttempt) toggleSelectRight(app.id);
+                          }}
+                          className="w-4 h-4 rounded-full accent-[#B30000] cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span className="text-xs text-gray-900 font-medium truncate">
+                          {app.firstName} {app.lastName}
+                        </span>
                       </span>
+                      {!hasOpenAttempt && (
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                          Tamamlandı
+                        </span>
+                      )}
                     </label>
                   );
                 })

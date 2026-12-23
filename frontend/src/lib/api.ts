@@ -331,6 +331,8 @@ export const api = {
   getExamForSolving: (assignmentId: string) =>
     request<{
       assignmentId: string;
+      startedAt?: string | null;
+      remainingSeconds?: number | null;
       exam: ApiExam;
       questions: Array<{ id: string; questionText: string; options: string[]; points: number; sortOrder: number }>;
     }>(`/my-exams/${assignmentId}/solve`),
@@ -428,26 +430,31 @@ export const api = {
   deleteInterviewRecording: (recordingId: string) =>
     request<void>(`/interviews/recordings/${recordingId}`, { method: 'DELETE' }),
 
-  uploadApplicantCv: (applicantId: string, file: File) => {
+  uploadApplicantCv: (applicantId: string, file: File, asyncOcr = true) => {
     const formData = new FormData();
     formData.append('file', file);
+    const query = asyncOcr ? '?async_ocr=true' : '';
     return request<{
       applicantId: string;
       filePath: string;
-      ocrResult: ApiOcrResult;
+      ocrResult?: ApiOcrResult | null;
       updatedApplicant: ApiApplicant;
-    }>(`/ocr/upload-cv/${applicantId}`, {
+    }>(`/ocr/upload-cv/${applicantId}${query}`, {
       method: 'POST',
       body: formData,
     }).then((res) => ({
       applicantId: res.applicantId,
       filePath: res.filePath,
-      ocrResult: toOcrResult(res.ocrResult),
+      ocrResult: res.ocrResult ? toOcrResult(res.ocrResult) : undefined,
       updatedApplicant: res.updatedApplicant ? toApplicant(res.updatedApplicant) : undefined,
     }));
   },
   getApplicantOcrResult: (applicantId: string) =>
     request<ApiOcrResult>(`/ocr/results/${applicantId}`).then(toOcrResult),
+  reanalyzeApplicantOcr: (applicantId: string) =>
+    request<ApiOcrResult>(`/ocr/reanalyze/${applicantId}`, {
+      method: 'POST',
+    }).then(toOcrResult),
   downloadApplicantCv: async (applicantId: string, fallbackName = 'cv.pdf') => {
     const response = await fetch(`/api/v1/ocr/download-cv/${applicantId}`, {
       credentials: 'include',

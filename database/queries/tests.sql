@@ -282,8 +282,27 @@ ORDER BY ea.assigned_at DESC;
 -- Parametreler: $1=assignment_id, $2=applicant_id
 -- name: get_exam_with_questions
 
+WITH started AS (
+    UPDATE exam_assignments
+    SET
+        started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
+        status = CASE WHEN status = 'BEKLIYOR' THEN 'DEVAM_EDIYOR'::exam_assignment_status ELSE status END
+    WHERE id = $1 AND applicant_id = $2
+    RETURNING id, exam_id, applicant_id, status, started_at
+)
 SELECT
     ea.id AS assignment_id,
+    ea.started_at,
+    GREATEST(
+        0,
+        FLOOR(
+            EXTRACT(
+                EPOCH FROM (
+                    (ea.started_at + (e.duration_minutes || ' minutes')::interval) - CURRENT_TIMESTAMP
+                )
+            )
+        )
+    )::INT AS remaining_seconds,
     jsonb_build_object(
         'id', e.id,
         'title', e.title,
@@ -312,9 +331,8 @@ SELECT
         ),
         '[]'::jsonb
     ) AS questions
-FROM exam_assignments ea
-JOIN exams e ON e.id = ea.exam_id
-WHERE ea.id = $1 AND ea.applicant_id = $2;
+FROM started ea
+JOIN exams e ON e.id = ea.exam_id;
 
 -- Parametreler: $1=assignment_id, $2=applicant_id, $3=score, $4=answers (JSONB)
 -- name: submit_exam_score

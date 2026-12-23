@@ -83,6 +83,8 @@ class ExamAssignmentResponse(ApiModel):
 
 class ExamSolveResponse(ApiModel):
     assignment_id: UUID
+    started_at: Optional[datetime] = None
+    remaining_seconds: Optional[int] = None
     exam: ExamResponse
     questions: List[ExamQuestionResponse]
 
