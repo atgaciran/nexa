@@ -1,16 +1,120 @@
+/* Video alanı ve alt kontrol çubuğu dikey flex ile yerleşsin: 2. satır butonlar asla kesilmez */
+.nexa-livekit-room .lk-video-conference {
+  height: 100%;
+  overflow: hidden;
+}
+
+.nexa-livekit-room .lk-video-conference-inner {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 0%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.nexa-livekit-room .lk-grid-layout-wrapper,
+.nexa-livekit-room .lk-focus-layout-wrapper {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+/* Alt kontrol çubuğundaki tüm butonlar eşit 38px yükseklikte, sarıldığında kesilmeden görünür */
+.nexa-livekit-room .lk-control-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  align-content: center !important;
+  justify-content: center !important;
+  row-gap: 0.45rem !important;
+  column-gap: 0.45rem !important;
+  padding: 0.55rem 0.75rem !important;
+  flex: 0 0 auto !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  z-index: 10;
+}
+
+.nexa-livekit-room .lk-control-bar .lk-button-group {
+  display: inline-flex !important;
+  align-items: stretch !important;
+  height: 38px !important;
+  flex-shrink: 0;
+}
+
+.nexa-livekit-room .lk-control-bar .lk-button,
+.nexa-livekit-room .lk-control-bar .lk-chat-toggle,
+.nexa-livekit-room .lk-control-bar .lk-disconnect-button,
+.nexa-livekit-room .lk-control-bar .lk-start-audio-button {
+  height: 38px !important;
+  padding: 0 0.7rem !important;
+  font-size: 0.78rem !important;
+  line-height: 1 !important;
+  gap: 0.35rem !important;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.nexa-livekit-room .lk-control-bar .lk-button-group-menu > .lk-button {
+  padding: 0 0.4rem !important;
+}
+
+.nexa-livekit-room [data-nexa-fullscreen-slot] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 /* LiveKit Varsayılan Koyu Gri Arkaplan + Düz Turkuaz & Beyaz/Gri Sohbet Baloncukları */
 .nexa-livekit-room .lk-chat {
+  position: relative;
+  width: var(--nexa-chat-width, 340px);
+  min-width: 260px;
+  max-width: 65%;
+  flex: 0 0 auto;
   background-color: var(--lk-bg2);
   color: var(--lk-fg);
   border-left: 1px solid var(--lk-border-color);
 }
 
+/* Sohbet paneli sol kenar sürükleme tutamacı */
+.nexa-livekit-room .nexa-chat-resizer {
+  position: absolute;
+  top: 0;
+  left: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 20;
+  transition: background-color 0.15s ease;
+}
+
+.nexa-livekit-room .nexa-chat-resizer:hover,
+.nexa-livekit-room .nexa-chat-resizer[data-dragging="true"] {
+  background-color: var(--color-nexa-cyan-bright, #06c3e3);
+}
+
 .nexa-livekit-room .lk-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
   background-color: var(--lk-bg2);
   color: var(--lk-fg);
   border-bottom: 1px solid var(--lk-border-color);
   font-size: 0.9rem;
   font-weight: 700;
+}
+
+.nexa-livekit-room .lk-chat-header .lk-close-button {
+  position: static;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .nexa-livekit-room .lk-chat-messages {
@@ -86,16 +190,22 @@
 }
 
 .nexa-livekit-room .lk-chat-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
   background-color: var(--lk-bg2);
   border-top: 1px solid var(--lk-border-color);
 }
 
 .nexa-livekit-room .lk-chat-form-input {
+  flex: 1 1 auto;
+  min-width: 0;
   background-color: var(--lk-bg3);
   color: var(--lk-fg);
   border: 1px solid var(--lk-border-color);
   border-radius: 9999px;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 0.9rem;
   font-size: 0.875rem;
 }
 
@@ -105,6 +215,8 @@
 }
 
 .nexa-livekit-room .lk-chat-form-button {
+  flex-shrink: 0;
+  padding: 0.5rem 0.95rem;
   background-color: var(--color-nexa-cyan-bright, #06c3e3);
   color: var(--color-nexa-navy, #05023a);
   font-weight: 700;

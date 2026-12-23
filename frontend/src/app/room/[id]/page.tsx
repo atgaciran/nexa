@@ -219,7 +219,7 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
-  // LiveKit arayüz metinlerini Türkçeleştir ve alt kontrol çubuğuna özel buton slotunu ekle
+  // Alt kontrol çubuğu özel buton slotu ve sohbet genişlik tutamacını bir kez bağla (TR/EN değişince yeri oynamaz)
   useEffect(() => {
     if (!session || hasLeft || error || !roomContainerRef.current) {
       setControlBarHost(null);
@@ -228,6 +228,92 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
 
     const container = roomContainerRef.current;
     let hostEl: HTMLSpanElement | null = null;
+
+    const attachHost = () => {
+      const controlBar = container.querySelector(".lk-control-bar");
+      if (!controlBar) return;
+      const existing = controlBar.querySelector<HTMLSpanElement>("[data-nexa-fullscreen-slot]");
+      if (existing) {
+        setControlBarHost(existing);
+        return;
+      }
+
+      hostEl = document.createElement("span");
+      hostEl.setAttribute("data-nexa-fullscreen-slot", "true");
+      hostEl.style.display = "inline-flex";
+      hostEl.style.gap = "0.4rem";
+
+      const chatToggle = controlBar.querySelector(".lk-chat-toggle");
+      const disconnectBtn = controlBar.querySelector(".lk-disconnect-button");
+      const insertBeforeNode = chatToggle || disconnectBtn;
+
+      if (insertBeforeNode) {
+        controlBar.insertBefore(hostEl, insertBeforeNode);
+      } else {
+        controlBar.appendChild(hostEl);
+      }
+      setControlBarHost(hostEl);
+    };
+
+    const attachChatResizer = () => {
+      const chatPanel = container.querySelector<HTMLElement>(".lk-chat");
+      if (!chatPanel || chatPanel.querySelector("[data-nexa-chat-resizer]")) return;
+
+      const handle = document.createElement("div");
+      handle.setAttribute("data-nexa-chat-resizer", "true");
+      handle.className = "nexa-chat-resizer";
+      handle.title = "Sohbet genişliğini sürükleyerek ayarla";
+
+      handle.addEventListener("pointerdown", (startEvent) => {
+        startEvent.preventDefault();
+        const startX = startEvent.clientX;
+        const startWidth = chatPanel.getBoundingClientRect().width;
+        const maxWidth = Math.max(360, Math.floor(container.getBoundingClientRect().width * 0.65));
+        handle.setAttribute("data-dragging", "true");
+        document.body.style.cursor = "col-resize";
+        document.body.style.userSelect = "none";
+
+        const onMove = (moveEvent: PointerEvent) => {
+          const delta = startX - moveEvent.clientX;
+          const nextWidth = Math.min(maxWidth, Math.max(260, Math.round(startWidth + delta)));
+          container.style.setProperty("--nexa-chat-width", `${nextWidth}px`);
+        };
+
+        const onUp = () => {
+          handle.removeAttribute("data-dragging");
+          document.body.style.cursor = "";
+          document.body.style.userSelect = "";
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+
+      chatPanel.appendChild(handle);
+    };
+
+    const syncSlots = () => {
+      attachHost();
+      attachChatResizer();
+    };
+
+    syncSlots();
+    const observer = new MutationObserver(() => syncSlots());
+    observer.observe(container, { childList: true, subtree: true });
+
+    return () => {
+      observer.disconnect();
+      hostEl?.remove();
+    };
+  }, [session, hasLeft, error]);
+
+  // LiveKit arayüz metinlerini seçili dile göre (TR / EN) senkronize et
+  useEffect(() => {
+    if (!session || hasLeft || error || !roomContainerRef.current) return;
+
+    const container = roomContainerRef.current;
 
     const EN_TO_TR: Record<string, string> = {
       Microphone: "Mikrofon",
@@ -278,48 +364,11 @@ function InterviewRoomContent({ params }: { params: Promise<{ id: string }> }) {
       }
     };
 
-    const attachHost = () => {
-      const controlBar = container.querySelector(".lk-control-bar");
-      if (!controlBar) return;
-      const existing = controlBar.querySelector<HTMLSpanElement>("[data-nexa-fullscreen-slot]");
-      if (existing) {
-        setControlBarHost(existing);
-        return;
-      }
-
-      hostEl = document.createElement("span");
-      hostEl.setAttribute("data-nexa-fullscreen-slot", "true");
-      hostEl.style.display = "inline-flex";
-      hostEl.style.gap = "0.5rem";
-
-      const chatToggle = controlBar.querySelector(".lk-chat-toggle");
-      const disconnectBtn = controlBar.querySelector(".lk-disconnect-button");
-      const insertBeforeNode = chatToggle || disconnectBtn;
-
-      if (insertBeforeNode) {
-        controlBar.insertBefore(hostEl, insertBeforeNode);
-      } else {
-        controlBar.appendChild(hostEl);
-      }
-      setControlBarHost(hostEl);
-    };
-
-    const syncAll = () => {
-      attachHost();
-      localizeLiveKitUi();
-    };
-
-    syncAll();
-
-    const observer = new MutationObserver(() => {
-      syncAll();
-    });
+    localizeLiveKitUi();
+    const observer = new MutationObserver(() => localizeLiveKitUi());
     observer.observe(container, { childList: true, subtree: true, characterData: true });
 
-    return () => {
-      observer.disconnect();
-      hostEl?.remove();
-    };
+    return () => observer.disconnect();
   }, [session, hasLeft, error, lang]);
 
   const toggleFullscreen = async () => {
