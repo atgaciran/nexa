@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import { exportToCSV } from "@/utils/export";
 import { useAuth } from "@/context/AuthContext";
 import { TableSkeletonRows } from "@/components/ui/Skeleton";
@@ -10,9 +10,19 @@ export type Column<T> = {
   label: string;
   className?: string;
   render?: (item: T) => React.ReactNode;
-  filterType?: "text" | "select";
+  filterType?: "text" | "select" | "dateRange";
   filterOptions?: { value: string; label: string }[];
 };
+
+function parseRowDateToYmd(val: unknown): string | null {
+  if (typeof val !== "string") return null;
+  const trimmed = val.trim();
+  const trMatch = trimmed.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (trMatch) return `${trMatch[3]}-${trMatch[2]}-${trMatch[1]}`;
+  const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  return null;
+}
 
 export type FilterOption = { value: string; label: string };
 
@@ -60,31 +70,112 @@ export default function CrudList<T extends Record<string, any>>({
   const { isHydrating } = useAuth();
   const loading = isLoading ?? isHydrating;
   const [internalFilters, setInternalFilters] = useState<Record<string, string>>({});
+  const [openDateCol, setOpenDateCol] = useState<string | null>(null);
+  const datePopoverRef = useRef<HTMLDivElement | null>(null);
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(10);
+
+  useEffect(() => {
+    if (!openDateCol) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (datePopoverRef.current && !datePopoverRef.current.contains(e.target as Node)) {
+        setOpenDateCol(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [openDateCol]);
 
   const filters = controlledFilters ?? internalFilters;
   const setFilters = controlledSetFilters ?? setInternalFilters;
 
   const hasActiveFilters = useMemo(
-    () => Object.values(filters).some((v) => v && v !== "" && v !== "ALL"),
-    [filters]
+    () => Object.values(filters).some((v) => v && v !== "" && v !== "ALL") || sortKey !== null,
+    [filters, sortKey]
   );
+
+  const handleToggleSort = (colKey: string) => {
+    if (sortKey !== colKey) {
+      setSortKey(colKey);
+      setSortDir("asc");
+    } else if (sortDir === "asc") {
+      setSortDir("desc");
+    } else {
+      setSortKey(null);
+      setSortDir("asc");
+    }
+    setCurrentPage(1);
+  };
 
   const filteredData = useMemo(() => {
     return data.filter((item) => {
       return Object.entries(filters).every(([key, filterVal]) => {
-        if (!filterVal || filterVal === "" || filterVal === "ALL") return true;
+        if (!filterVal || filterVal === "" || filterVal === "ALL" || filterVal === "|") return true;
+        const colDef = columns.find((c) => String(c.key) === key);
         const itemVal = item[key];
         if (itemVal === undefined || itemVal === null) return false;
+        if (colDef?.filterType === "dateRange") {
+          const [fromDate, toDate] = filterVal.split("|");
+          if (!fromDate && !toDate) return true;
+          const rowYmd = parseRowDateToYmd(itemVal);
+          if (!rowYmd) return false;
+          if (fromDate && rowYmd < fromDate) return false;
+          if (toDate && rowYmd > toDate) return false;
+          return true;
+        }
         return String(itemVal).toLowerCase().includes(filterVal.toLowerCase());
       });
     });
-  }, [data, filters]);
+  }, [data, filters, columns]);
 
   const sortedData = useMemo(() => {
+    if (sortKey) {
+      const toComparableDate = (val: unknown): number | null => {
+        if (typeof val !== "string") return null;
+        const trimmed = val.trim();
+        // DD.MM.YYYY
+        const trMatch = trimmed.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+        if (trMatch) {
+          return Date.UTC(Number(trMatch[3]), Number(trMatch[2]) - 1, Number(trMatch[1]));
+        }
+        // YYYY-MM-DD
+        const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (isoMatch) {
+          const ts = Date.parse(trimmed);
+          return Number.isNaN(ts) ? null : ts;
+        }
+        return null;
+      };
+
+      return [...filteredData].sort((a, b) => {
+        const valA = a[sortKey];
+        const valB = b[sortKey];
+        if (valA === valB) return 0;
+        if (valA === null || valA === undefined || valA === "") return 1;
+        if (valB === null || valB === undefined || valB === "") return -1;
+
+        let cmp = 0;
+        if (typeof valA === "number" && typeof valB === "number") {
+          cmp = valA - valB;
+        } else {
+          const dateA = toComparableDate(valA);
+          const dateB = toComparableDate(valB);
+          if (dateA !== null && dateB !== null) {
+            cmp = dateA - dateB;
+          } else {
+            cmp = String(valA).localeCompare(String(valB), "tr", {
+              sensitivity: "base",
+              numeric: true,
+            });
+          }
+        }
+        return sortDir === "asc" ? cmp : -cmp;
+      });
+    }
     return sortFunction ? [...filteredData].sort(sortFunction) : filteredData;
-  }, [filteredData, sortFunction]);
+  }, [filteredData, sortFunction, sortKey, sortDir]);
 
   const totalPages = Math.ceil(sortedData.length / pageSize) || 1;
   const paginatedData = useMemo(() => {
@@ -102,6 +193,8 @@ export default function CrudList<T extends Record<string, any>>({
     } else {
       setFilters({});
     }
+    setSortKey(null);
+    setSortDir("asc");
     setCurrentPage(1);
   };
 
@@ -148,7 +241,7 @@ export default function CrudList<T extends Record<string, any>>({
       )}
 
       {/* Tablo */}
-      <div className="overflow-x-auto w-full bg-white">
+      <div className={`${openDateCol ? "overflow-visible" : "overflow-x-auto"} w-full bg-white`}>
         <table className="min-w-full w-full border-collapse">
           <thead>
             <tr className="bg-table-header text-black">
@@ -163,8 +256,94 @@ export default function CrudList<T extends Record<string, any>>({
                     className={`px-3 py-2 text-left text-xs font-bold text-gray-900 align-top ${col.className ?? ""}`}
                   >
                     <div className="flex flex-col gap-1">
-                      <span>{col.label}</span>
-                      {selectOptions ? (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort(colKey)}
+                        className="flex items-center justify-between gap-1 text-left font-bold text-gray-900 hover:text-ui-primary transition-colors cursor-pointer select-none"
+                        title="Sırala"
+                      >
+                        <span>{col.label}</span>
+                        <span className={`text-[10px] ${sortKey === colKey ? "text-ui-primary" : "text-gray-400"}`}>
+                          {sortKey === colKey ? (sortDir === "asc" ? "▲" : "▼") : "⇅"}
+                        </span>
+                      </button>
+                      {col.filterType === "dateRange" ? (() => {
+                        const rawRange = filters[colKey] || "";
+                        const [fromVal = "", toVal = ""] = rawRange.split("|");
+                        const hasRange = Boolean(fromVal || toVal);
+                        const isOpen = openDateCol === colKey;
+                        const labelText = hasRange
+                          ? `${fromVal || "..."} – ${toVal || "..."}`
+                          : "Tarih Aralığı";
+                        return (
+                          <div className="relative" ref={isOpen ? datePopoverRef : undefined}>
+                            <button
+                              type="button"
+                              onClick={() => setOpenDateCol(isOpen ? null : colKey)}
+                              className={`w-full flex items-center justify-between gap-1 border rounded-xs px-2 py-1 text-xs bg-white outline-none font-normal cursor-pointer transition-colors ${
+                                hasRange
+                                  ? "border-ui-primary text-ui-primary font-medium"
+                                  : "border-gray-500/70 text-gray-500 hover:border-ui-primary"
+                              }`}
+                              title="Takvimden tarih aralığı seç"
+                            >
+                              <span className="truncate">{labelText}</span>
+                              <svg className="w-3.5 h-3.5 shrink-0 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                            </button>
+                            {isOpen && (
+                              <div className="absolute left-0 top-full mt-1 z-40 w-56 rounded-xl border border-gray-200 bg-white p-3 shadow-lg space-y-2.5 font-normal">
+                                <div className="space-y-1">
+                                  <label className="block text-[11px] font-semibold text-gray-700">Başlangıç Tarihi</label>
+                                  <input
+                                    type="date"
+                                    value={fromVal}
+                                    onChange={(e) => {
+                                      const next = `${e.target.value}|${toVal}`;
+                                      setFilters({ ...filters, [colKey]: next === "|" ? "" : next });
+                                      setCurrentPage(1);
+                                    }}
+                                    className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-800 outline-none focus:border-ui-primary"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block text-[11px] font-semibold text-gray-700">Bitiş Tarihi</label>
+                                  <input
+                                    type="date"
+                                    value={toVal}
+                                    onChange={(e) => {
+                                      const next = `${fromVal}|${e.target.value}`;
+                                      setFilters({ ...filters, [colKey]: next === "|" ? "" : next });
+                                      setCurrentPage(1);
+                                    }}
+                                    className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-800 outline-none focus:border-ui-primary"
+                                  />
+                                </div>
+                                <div className="flex items-center justify-between pt-1 border-t border-gray-100">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFilters({ ...filters, [colKey]: "" });
+                                      setCurrentPage(1);
+                                    }}
+                                    className="text-[11px] font-medium text-gray-500 hover:text-gray-800 cursor-pointer"
+                                  >
+                                    Temizle
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setOpenDateCol(null)}
+                                    className="px-2.5 py-1 rounded bg-ui-primary text-white text-[11px] font-semibold hover:bg-ui-primary-hover cursor-pointer"
+                                  >
+                                    Tamam
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })() : selectOptions ? (
                         <select
                           className="w-full border border-gray-500/70 rounded-xs px-2 py-1 text-xs bg-white text-gray-800 outline-none focus:border-ui-primary font-normal"
                           value={filters[colKey] || ""}
@@ -199,7 +378,7 @@ export default function CrudList<T extends Record<string, any>>({
               {renderActions && (
                 <th className={`px-3 py-2 text-center text-xs font-bold text-gray-900 align-top ${actionsWidth}`}>
                   <div className="flex flex-col items-center gap-1">
-                    <span>Actions</span>
+                    <span>Eylemler</span>
                     <button
                       type="button"
                       onClick={handleClearFilters}

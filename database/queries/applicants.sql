@@ -71,7 +71,7 @@ FROM
         SELECT 1
         FROM regexp_split_to_table(cv.parsed_data ->> 'location', '[,;/|]') AS city(name)
         WHERE lower(translate(btrim(city.name), 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
-            = lower(translate($6, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
+            LIKE '%' || lower(translate($6, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu')) || '%'
     ))
     AND ($7::text[] IS NULL OR NOT EXISTS (
         SELECT 1 FROM unnest($7::text[]) AS wanted(skill)
@@ -80,7 +80,7 @@ FROM
             FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(cv.parsed_data -> 'skills') = 'array'
                 THEN cv.parsed_data -> 'skills' ELSE '[]'::jsonb END) AS actual(skill)
             WHERE lower(translate(actual.skill, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
-                = lower(translate(wanted.skill, 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu'))
+                LIKE '%' || lower(translate(btrim(wanted.skill), 'İIıÇĞÖŞÜçğöşü', 'IIiCGOSUcgosu')) || '%'
         )
     ))
     AND ($8::double precision IS NULL OR CASE WHEN jsonb_typeof(cv.parsed_data -> 'experience_years') = 'number'

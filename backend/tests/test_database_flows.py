@@ -273,7 +273,8 @@ class DatabaseFlows(unittest.IsolatedAsyncioTestCase):
         await self.request('GET', '/applicants/', params=filters, role='ADAY', expected=403)
         excluded = await self.request('GET', '/applicants/', params={**filters, 'min_experience': 6})
         self.assertEqual(excluded, [])
-        self.assertEqual(await self.request('GET', '/applicants/', params={**filters, 'skills': 'C'}), [])
+        self.assertEqual([row['id'] for row in await self.request('GET', '/applicants/', params={**filters, 'skills': 'C'})], [candidate['id']])
+        self.assertEqual(await self.request('GET', '/applicants/', params={**filters, 'skills': 'Rust'}), [])
 
     async def test_seed_is_idempotent(self):
         from app.db import seed_db

@@ -57,6 +57,14 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
 
   const [activeTab, setActiveTab] = useState<TabKey>("general");
   const [isEditing, setIsEditing] = useState(false);
+  const [ocrFilters, setOcrFilters] = useState({
+    location: "",
+    skills: "",
+    minExperience: "",
+    education: "",
+    cvText: "",
+  });
+  const [ocrExpUnit, setOcrExpUnit] = useState<"years" | "months">("years");
 
   const [firstName, setFirstName] = useState(applicant?.firstName || "");
   const [lastName, setLastName] = useState(applicant?.lastName || "");
@@ -78,6 +86,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   const cvExperience = ocrResult ? formatCvExperience(ocrResult.parsedData) : null;
   const [ocrNotFound, setOcrNotFound] = useState(false);
   const [isLoadingOcr, setIsLoadingOcr] = useState(false);
+  const [isRefreshingOcr, setIsRefreshingOcr] = useState(false);
   const [isDownloadingCv, setIsDownloadingCv] = useState(false);
   const [showRawOcr, setShowRawOcr] = useState(false);
 
@@ -224,6 +233,20 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
       setOcrNotFound(true);
     } finally {
       setIsLoadingOcr(false);
+    }
+  };
+
+  const handleRefreshOcr = async () => {
+    setIsRefreshingOcr(true);
+    setOcrNotFound(false);
+    try {
+      const res = await api.reanalyzeApplicantOcr(applicant.id);
+      setOcrResult(res);
+      toast.success("OCR analizi yenilendi.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "OCR analizi yenilenemedi.");
+    } finally {
+      setIsRefreshingOcr(false);
     }
   };
 
@@ -609,42 +632,283 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                     <h3 className="text-xs font-bold text-black uppercase tracking-wide">
                       OCR Analiz Sonucu
                     </h3>
-                    {ocrResult && (
-                      <span className="text-[11px] text-gray-600">
-                        Model: <span className="font-semibold">{ocrResult.modelVersion}</span> • {ocrResult.pageCount} sayfa
-                        {ocrResult.processingTimeSec !== undefined ? ` • ${ocrResult.processingTimeSec.toFixed(2)} sn` : ""}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {applicant.cvFilePath && (
+                        <button
+                          type="button"
+                          disabled={isRefreshingOcr || isLoadingOcr}
+                          onClick={() => void handleRefreshOcr()}
+                          title="CV üzerinden OCR analizini yeniden çalıştır"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-ui-primary border border-[#8FA5BE] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <svg
+                            className={`w-3.5 h-3.5 ${isRefreshingOcr ? "animate-spin" : ""}`}
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth={2.2}
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                            />
+                          </svg>
+                          <span>{isRefreshingOcr ? "Yenileniyor..." : "Yenile"}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {isLoadingOcr ? (
                     <CardSkeleton lines={3} />
-                  ) : ocrResult ? (
+                  ) : ocrResult ? (() => {
+                    const norm = (v: string) => v.toLocaleLowerCase("tr-TR").trim();
+                    const locFilter = norm(ocrFilters.location);
+                    const eduFilter = norm(ocrFilters.education);
+                    const textFilter = norm(ocrFilters.cvText);
+                    const skillTokens = ocrFilters.skills
+                      .split(",")
+                      .map((s) => norm(s))
+                      .filter(Boolean);
+                    const minExpVal =
+                      ocrFilters.minExperience.trim() !== "" ? Number(ocrFilters.minExperience) : null;
+                    const minExpMonths =
+                      minExpVal !== null && Number.isFinite(minExpVal)
+                        ? ocrExpUnit === "years"
+                          ? minExpVal * 12
+                          : minExpVal
+                        : null;
+
+                    const parsedSkills = Array.isArray(ocrResult.parsedData.skills)
+                      ? ocrResult.parsedData.skills
+                      : [];
+                    const parsedEducation = Array.isArray(ocrResult.parsedData.education)
+                      ? ocrResult.parsedData.education
+                      : [];
+                    const parsedLocation = ocrResult.parsedData.location
+                      ? String(ocrResult.parsedData.location)
+                      : "";
+                    const totalCandidateMonths = cvExperience
+                      ? cvExperience.years * 12 + cvExperience.months
+                      : null;
+
+                    const locMatched = locFilter ? norm(parsedLocation).includes(locFilter) : null;
+                    const expMatched =
+                      minExpMonths !== null
+                        ? totalCandidateMonths !== null && totalCandidateMonths >= minExpMonths
+                        : null;
+                    const matchedSkillTokens = skillTokens.filter((token) =>
+                      parsedSkills.some((sk) => norm(sk).includes(token))
+                    );
+                    const skillsMatched =
+                      skillTokens.length > 0 ? matchedSkillTokens.length === skillTokens.length : null;
+                    const filteredEducation = eduFilter
+                      ? parsedEducation.filter((entry) => norm(entry).includes(eduFilter))
+                      : parsedEducation;
+                    const eduMatched = eduFilter ? filteredEducation.length > 0 : null;
+                    const textMatched = textFilter
+                      ? norm(ocrResult.rawText || "").includes(textFilter)
+                      : null;
+
+                    const checks = [locMatched, skillsMatched, expMatched, eduMatched, textMatched].filter(
+                      (c): c is boolean => c !== null
+                    );
+                    const hasAnyOcrFilter = checks.length > 0;
+                    const allMatched = hasAnyOcrFilter && checks.every(Boolean);
+
+                    return (
                     <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3 text-xs">
-                      {Array.isArray(ocrResult.parsedData.skills) && ocrResult.parsedData.skills.length > 0 && (
-                        <div>
-                          <p className="font-bold text-gray-700 mb-1.5">Tespit Edilen Yetkinlikler</p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {ocrResult.parsedData.skills.map((skill, idx) => (
+                      {/* CV / OCR Filtre Çubuğu */}
+                      <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-gray-800">CV Filtreleri</span>
+                          <div className="flex items-center gap-2">
+                            {hasAnyOcrFilter && (
                               <span
-                                key={`${skill}-${idx}`}
-                                className="px-2.5 py-0.5 rounded-full bg-blue-50 text-ui-primary border border-blue-200 font-semibold text-[11px]"
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                  allMatched
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : "bg-amber-50 text-amber-800 border-amber-200"
+                                }`}
                               >
-                                {skill}
+                                {allMatched
+                                  ? "✓ Tüm kriterler eşleşti"
+                                  : `${checks.filter(Boolean).length} / ${checks.length} kriter eşleşti`}
                               </span>
-                            ))}
+                            )}
+                            {hasAnyOcrFilter && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOcrFilters({
+                                    location: "",
+                                    skills: "",
+                                    minExperience: "",
+                                    education: "",
+                                    cvText: "",
+                                  });
+                                  setOcrExpUnit("years");
+                                }}
+                                className="px-2 py-0.5 rounded border border-gray-300 bg-white text-[11px] font-medium text-gray-700 hover:bg-gray-100 cursor-pointer"
+                              >
+                                Temizle
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+                          <div className="flex flex-col gap-1">
+                            <label htmlFor="ocr-filter-location" className="text-[11px] font-medium text-gray-700">
+                              CV Konumu
+                            </label>
+                            <input
+                              id="ocr-filter-location"
+                              type="text"
+                              value={ocrFilters.location}
+                              onChange={(e) => setOcrFilters((prev) => ({ ...prev, location: e.target.value }))}
+                              placeholder="Örn: İstanbul"
+                              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label htmlFor="ocr-filter-skills" className="text-[11px] font-medium text-gray-700">
+                              Beceriler (virgülle ayırın)
+                            </label>
+                            <input
+                              id="ocr-filter-skills"
+                              type="text"
+                              value={ocrFilters.skills}
+                              onChange={(e) => setOcrFilters((prev) => ({ ...prev, skills: e.target.value }))}
+                              placeholder="Python, SQL..."
+                              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label htmlFor="ocr-filter-min-exp" className="text-[11px] font-medium text-gray-700">
+                              Minimum Deneyim
+                            </label>
+                            <div className="flex gap-1">
+                              <input
+                                id="ocr-filter-min-exp"
+                                type="number"
+                                min={0}
+                                max={ocrExpUnit === "months" ? 960 : 80}
+                                step={ocrExpUnit === "months" ? 1 : "any"}
+                                value={ocrFilters.minExperience}
+                                onChange={(e) => setOcrFilters((prev) => ({ ...prev, minExperience: e.target.value }))}
+                                className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+                              />
+                              <select
+                                aria-label="Deneyim Birimi"
+                                value={ocrExpUnit}
+                                onChange={(e) =>
+                                  setOcrExpUnit(e.target.value === "months" ? "months" : "years")
+                                }
+                                className="rounded-md border border-gray-300 bg-white px-1.5 text-xs"
+                              >
+                                <option value="years">Yıl</option>
+                                <option value="months">Ay</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label htmlFor="ocr-filter-education" className="text-[11px] font-medium text-gray-700">
+                              Eğitim
+                            </label>
+                            <input
+                              id="ocr-filter-education"
+                              type="text"
+                              value={ocrFilters.education}
+                              onChange={(e) => setOcrFilters((prev) => ({ ...prev, education: e.target.value }))}
+                              placeholder="Örn: Bilgisayar"
+                              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label htmlFor="ocr-filter-cv-text" className="text-[11px] font-medium text-gray-700">
+                              CV Metninde Ara
+                            </label>
+                            <input
+                              id="ocr-filter-cv-text"
+                              type="text"
+                              value={ocrFilters.cvText}
+                              onChange={(e) => setOcrFilters((prev) => ({ ...prev, cvText: e.target.value }))}
+                              placeholder="Anahtar kelime..."
+                              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {parsedSkills.length > 0 && (
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <p className="font-bold text-gray-700">Tespit Edilen Yetkinlikler</p>
+                            {skillsMatched !== null && (
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  skillsMatched ? "text-emerald-700" : "text-rose-700"
+                                }`}
+                              >
+                                {skillsMatched
+                                  ? `✓ Eşleşti (${matchedSkillTokens.length}/${skillTokens.length})`
+                                  : `✕ Eksik (${matchedSkillTokens.length}/${skillTokens.length})`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {parsedSkills.map((skill, idx) => {
+                              const isHighlighted =
+                                skillTokens.length > 0 &&
+                                skillTokens.some((token) => norm(skill).includes(token));
+                              return (
+                                <span
+                                  key={`${skill}-${idx}`}
+                                  className={`px-2.5 py-0.5 rounded-full border font-semibold text-[11px] ${
+                                    isHighlighted
+                                      ? "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-300"
+                                      : "bg-blue-50 text-ui-primary border-blue-200"
+                                  }`}
+                                >
+                                  {skill}
+                                </span>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
 
-                      {Array.isArray(ocrResult.parsedData.education) && ocrResult.parsedData.education.length > 0 && (
+                      {parsedEducation.length > 0 && (
                         <div>
-                          <p className="font-bold text-gray-700 mb-1.5">Eğitim</p>
-                          <ul className="list-disc space-y-1 pl-4 text-gray-700">
-                            {ocrResult.parsedData.education.map((entry, index) => (
-                              <li key={`${entry}-${index}`}>{entry}</li>
-                            ))}
-                          </ul>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <p className="font-bold text-gray-700">Eğitim</p>
+                            {eduMatched !== null && (
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  eduMatched ? "text-emerald-700" : "text-rose-700"
+                                }`}
+                              >
+                                {eduMatched ? "✓ Eşleşti" : "✕ Eşleşmedi"}
+                              </span>
+                            )}
+                          </div>
+                          {filteredEducation.length > 0 ? (
+                            <ul className="list-disc space-y-1 pl-4 text-gray-700">
+                              {filteredEducation.map((entry, index) => (
+                                <li key={`${entry}-${index}`}>{entry}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[11px] text-gray-500 italic">
+                              Girilen eğitim filtresiyle eşleşen kayıt bulunamadı.
+                            </p>
+                          )}
                         </div>
                       )}
 
@@ -655,40 +919,90 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                             <span className="font-semibold">{String(ocrResult.parsedData.phone)}</span>
                           </div>
                         )}
-                        {ocrResult.parsedData.location && (
-                          <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
-                            <span className="text-gray-500 block">Konum</span>
-                            <span className="font-semibold">{String(ocrResult.parsedData.location)}</span>
+                        {(parsedLocation || locMatched !== null) && (
+                          <div
+                            className={`rounded-lg px-3 py-2 border ${
+                              locMatched === true
+                                ? "bg-emerald-50/70 border-emerald-200"
+                                : locMatched === false
+                                ? "bg-rose-50/70 border-rose-200"
+                                : "bg-gray-50 border-gray-200/70"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-gray-500 block">Konum</span>
+                              {locMatched !== null && (
+                                <span className={locMatched ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
+                                  {locMatched ? "✓ Eşleşti" : "✕ Eşleşmedi"}
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-semibold">{parsedLocation || "-"}</span>
                           </div>
                         )}
-                        {cvExperience && (
-                            <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200/70">
+                        {(cvExperience || expMatched !== null) && (
+                          <div
+                            className={`rounded-lg px-3 py-2 border ${
+                              expMatched === true
+                                ? "bg-emerald-50/70 border-emerald-200"
+                                : expMatched === false
+                                ? "bg-rose-50/70 border-rose-200"
+                                : "bg-gray-50 border-gray-200/70"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
                               <span className="text-gray-500 block">Deneyim</span>
-                              <span className="font-semibold">
-                                {cvExperience.years > 0 && <>{cvExperience.years} <span>yıl</span></>}
-                                {cvExperience.years > 0 && cvExperience.months > 0 && " "}
-                                {(cvExperience.months > 0 || cvExperience.years === 0) && <>{cvExperience.months} <span>ay</span></>}
-                              </span>
+                              {expMatched !== null && (
+                                <span className={expMatched ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
+                                  {expMatched ? "✓ Karşılıyor" : "✕ Karşılamıyor"}
+                                </span>
+                              )}
                             </div>
-                          )}
+                            <span className="font-semibold">
+                              {cvExperience ? (
+                                <>
+                                  {cvExperience.years > 0 && <>{cvExperience.years} <span>yıl</span></>}
+                                  {cvExperience.years > 0 && cvExperience.months > 0 && " "}
+                                  {(cvExperience.months > 0 || cvExperience.years === 0) && (
+                                    <>{cvExperience.months} <span>ay</span></>
+                                  )}
+                                </>
+                              ) : (
+                                "-"
+                              )}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div>
-                        <button
-                          type="button"
-                          onClick={() => setShowRawOcr((prev) => !prev)}
-                          className="text-ui-primary font-semibold hover:underline cursor-pointer text-[11px]"
-                        >
-                          {showRawOcr ? "Ham OCR Metnini Gizle ▲" : "Ham OCR Metnini Göster ▼"}
-                        </button>
-                        {showRawOcr && (
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowRawOcr((prev) => !prev)}
+                            className="text-ui-primary font-semibold hover:underline cursor-pointer text-[11px]"
+                          >
+                            {showRawOcr || textFilter ? "Ham OCR Metnini Gizle ▲" : "Ham OCR Metnini Göster ▼"}
+                          </button>
+                          {textMatched !== null && (
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                textMatched ? "text-emerald-700" : "text-rose-700"
+                              }`}
+                            >
+                              {textMatched ? "✓ Metinde bulundu" : "✕ Metinde bulunamadı"}
+                            </span>
+                          )}
+                        </div>
+                        {(showRawOcr || Boolean(textFilter)) && (
                           <pre className="mt-2 p-3 bg-gray-50 border border-gray-200 rounded-lg text-[11px] text-gray-800 whitespace-pre-wrap max-h-56 overflow-y-auto font-mono">
                             {ocrResult.rawText}
                           </pre>
                         )}
                       </div>
                     </div>
-                  ) : ocrNotFound ? (
+                    );
+                  })() : ocrNotFound ? (
                     <div className="bg-white/80 rounded-xl border border-dashed border-gray-300 p-4 text-xs text-gray-600">
                       Aday henüz özgeçmiş (CV) yüklememiş; CV yüklendiğinde OCR analizi burada görüntülenecektir.
                     </div>
@@ -993,10 +1307,16 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
             <div className="p-6 overflow-y-auto space-y-5 flex-1">
               {isLoadingReview ? (
                 <CardSkeleton lines={5} />
-              ) : examReview ? (
+              ) : examReview ? (() => {
+                const blankCount = examReview.questions.filter((q) => q.selectedOptionIndex === null).length;
+                const wrongOnlyCount = examReview.questions.filter(
+                  (q) => q.selectedOptionIndex !== null && !q.isCorrect
+                ).length;
+
+                return (
                 <>
                   {/* Özet Skor Barı */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
                     <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
                       <span className="text-[11px] text-gray-500 block">Toplam Soru</span>
                       <span className="text-lg font-extrabold text-gray-900">{examReview.totalQuestions}</span>
@@ -1006,8 +1326,12 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                       <span className="text-lg font-extrabold text-emerald-700">{examReview.correctCount}</span>
                     </div>
                     <div className="bg-rose-50 border border-rose-200 rounded-xl p-3">
-                      <span className="text-[11px] text-rose-700 block">Yanlış / Boş</span>
-                      <span className="text-lg font-extrabold text-rose-700">{examReview.wrongCount}</span>
+                      <span className="text-[11px] text-rose-700 block">Yanlış</span>
+                      <span className="text-lg font-extrabold text-rose-700">{wrongOnlyCount}</span>
+                    </div>
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                      <span className="text-[11px] text-amber-700 block">Boş</span>
+                      <span className="text-lg font-extrabold text-amber-700">{blankCount}</span>
                     </div>
                     <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
                       <span className="text-[11px] text-ui-primary block">Başarı Puanı</span>
@@ -1019,12 +1343,16 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
 
                   {/* Soru Bazlı Karşılaştırma */}
                   <div className="space-y-4">
-                    {examReview.questions.map((q, idx) => (
+                    {examReview.questions.map((q, idx) => {
+                      const isBlank = q.selectedOptionIndex === null;
+                      return (
                       <div
                         key={q.id}
                         className={`rounded-xl border p-4 space-y-2.5 ${
                           q.isCorrect
                             ? "border-emerald-200 bg-emerald-50/25"
+                            : isBlank
+                            ? "border-amber-200 bg-amber-50/30"
                             : "border-rose-200 bg-rose-50/25"
                         }`}
                       >
@@ -1036,10 +1364,12 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                             className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
                               q.isCorrect
                                 ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                                : isBlank
+                                ? "bg-amber-100 text-amber-800 border-amber-200"
                                 : "bg-rose-100 text-rose-800 border-rose-200"
                             }`}
                           >
-                            {q.isCorrect ? "✓ Doğru" : q.selectedOptionIndex === null ? "Boş / Kayıt Yok" : "✕ Yanlış"}
+                            {q.isCorrect ? "✓ Doğru" : isBlank ? "— Boş" : "✕ Yanlış"}
                           </span>
                         </div>
 
@@ -1077,10 +1407,12 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                           })}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
-              ) : null}
+                );
+              })() : null}
             </div>
 
             <div className="px-6 py-3 border-t border-gray-200 bg-slate-50 flex justify-end">

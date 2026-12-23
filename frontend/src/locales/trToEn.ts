@@ -57,6 +57,13 @@ export const TR_TO_EN: Record<string, string> = {
   "Bilgi": "Info",
   "Geçersiz değer": "Invalid value",
   "Boş / Kayıt Yok": "Empty / No Record",
+  "Tarih Aralığı": "Date Range",
+  "Başlangıç Tarihi": "Start Date",
+  "Bitiş Tarihi": "End Date",
+  "Tamam": "Done",
+  "Takvimden tarih aralığı seç": "Select date range from calendar",
+  "Sırala": "Sort",
+  "Eylemler": "Actions",
   "İşlemler": "Actions",
   "Ekle": "Add",
   "Detay": "Details",
@@ -340,6 +347,7 @@ export const TR_TO_EN: Record<string, string> = {
   "CV dosyası bulunamadı veya indirilemedi.": "CV file not found or could not be downloaded.",
   "CV yüklenirken bir hata oluştu.": "An error occurred while uploading the CV.",
   "Özgeçmiş (CV) Dosyam": "My Resume (CV) File",
+  "Özgeçmişiniz (CV) başarıyla yüklendi.": "Your resume (CV) has been uploaded successfully.",
   "Özgeçmişiniz (CV) yüklendi ve analiz edildi.": "Your resume (CV) was uploaded and analyzed.",
   "Özgeçmişiniz indirildi.": "Your resume was downloaded.",
   "Özgeçmişiniz sistemde kayıtlı. Dilerseniz yeni bir PDF/görsel ile güncelleyebilirsiniz.":
@@ -572,6 +580,33 @@ export const TR_TO_EN: Record<string, string> = {
     "Are you sure you want to delete this video recording?",
   "Tarayıcınız ekran/toplantı video kaydını desteklemiyor.":
     "Your browser does not support screen/meeting video recording.",
+  "✓ Tüm kriterler eşleşti": "✓ All criteria matched",
+  "✓ Eşleşti": "✓ Matched",
+  "✕ Eşleşmedi": "✕ Not matched",
+  "✓ Karşılıyor": "✓ Meets requirement",
+  "✕ Karşılamıyor": "✕ Below requirement",
+  "✓ Metinde bulundu": "✓ Found in text",
+  "✕ Metinde bulunamadı": "✕ Not found in text",
+  "Girilen eğitim filtresiyle eşleşen kayıt bulunamadı.": "No education entries matched the filter.",
+  "Örn: İstanbul": "e.g., Istanbul",
+  "Örn: Bilgisayar": "e.g., Computer Science",
+  "Anahtar kelime...": "Keyword...",
+  "Yenile": "Refresh",
+  "Yenileniyor...": "Refreshing...",
+  "CV üzerinden OCR analizini yeniden çalıştır": "Re-run OCR analysis on uploaded CV",
+  "OCR analizi yenilendi.": "OCR analysis refreshed.",
+  "OCR analizi yenilenemedi.": "Could not refresh OCR analysis.",
+  "OCR Analiz Sonucu": "OCR Analysis Result",
+  "Yanlış": "Wrong",
+  "Boş": "Blank",
+  "— Boş": "— Blank",
+  "Boş Bırak": "Leave Blank",
+  "Kalan Süre:": "Time Left:",
+  "Seçimi Temizle (Boş Bırak)": "Clear Selection (Leave Blank)",
+  "Süre doldu, cevaplarınız otomatik olarak kaydedildi.": "Time is up, your answers have been submitted automatically.",
+  "Cevaplanan:": "Answered:",
+  "Tamamlanan sınav ataması kaldırılamaz": "Completed exam assignment cannot be removed",
+  "CV Filtrele": "Filter CVs",
   "Sunucu verileri yüklenemedi.": "Failed to load server data.",
 };
 
@@ -600,6 +635,10 @@ export function translateText(input: string, lang: Lang): string {
   // "7 gün" -> "7 days"
   let m = out.match(/^(\d+)\s+gün$/);
   if (m) return `${leading}${m[1]} ${m[1] === "1" ? "day" : "days"}${trailing}`;
+
+  // "CV Filtrele (2)" -> "Filter CVs (2)"
+  m = out.match(/^CV Filtrele\s+\((\d+)\)$/);
+  if (m) return `${leading}Filter CVs (${m[1]})${trailing}`;
 
   // "Toplam 12 kayıt" -> "Total 12 records"
   m = out.match(/^Toplam\s+(\d+)\s+kayıt$/);

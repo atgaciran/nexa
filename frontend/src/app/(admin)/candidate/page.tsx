@@ -43,6 +43,7 @@ export default function AdminCandidatesPage() {
   const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
   const [loadingInviteId, setLoadingInviteId] = useState<string | null>(null);
   const [inviteModal, setInviteModal] = useState<InviteModalState>(null);
+  const [showCvFilters, setShowCvFilters] = useState(false);
   const [cvFilters, setCvFilters] = useState(EMPTY_CV_FILTERS);
   const [experienceUnit, setExperienceUnit] = useState<"years" | "months">("years");
   const [cvQuery, setCvQuery] = useState<{ filters: ApplicantCvFilters; page: number } | null>(null);
@@ -58,11 +59,34 @@ export default function AdminCandidatesPage() {
     setCvResult(null);
   }, []);
 
-  // Cached pages keep their state when hidden. Start the candidate list fresh on return.
   useLayoutEffect(() => () => {
     clearCvFilters();
+    setShowCvFilters(false);
     setTableVisit((visit) => visit + 1);
   }, [clearCvFilters]);
+
+  // Yazdıkça otomatik CV filtreleme (300ms debounce)
+  useEffect(() => {
+    const hasFilter = Object.values(cvFilters).some((value) => value.trim() !== "");
+    if (!hasFilter) {
+      setCvQuery(null);
+      setCvResult(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setCvQuery({
+        filters: {
+          ...cvFilters,
+          min_experience:
+            experienceUnit === "months" && cvFilters.min_experience !== ""
+              ? String(Number(cvFilters.min_experience) / 12)
+              : cvFilters.min_experience,
+        },
+        page: 0,
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [cvFilters, experienceUnit]);
 
   useEffect(() => {
     if (!cvQuery) return;
@@ -83,7 +107,11 @@ export default function AdminCandidatesPage() {
 
   const activeResult = cvResult?.query === cvQuery ? cvResult : null;
   const isFiltering = cvQuery !== null && activeResult === null;
+  const activeFilterCount = cvQuery
+    ? Object.values(cvQuery.filters).filter((v) => v.trim() !== "").length
+    : 0;
   const visibleApplicants = cvQuery ? (activeResult?.items.slice(0, PAGE_SIZE) ?? []) : applicants;
+
   const rows: CandidateRow[] = visibleApplicants.map((a) => ({
     ...a,
     formStatusLabel: a.kvkkApproved ? "Onaylandı" : "Bekliyor",
@@ -125,7 +153,8 @@ export default function AdminCandidatesPage() {
     {
       key: "createdAt",
       label: "Eklenme Tarihi",
-      className: "w-[125px]",
+      filterType: "dateRange",
+      className: "w-[155px]",
     },
     {
       key: "firstName",
@@ -169,6 +198,13 @@ export default function AdminCandidatesPage() {
         <CrudHeaderActions>
           <div className="flex items-center gap-2">
             <Button
+              variant={showCvFilters || activeFilterCount > 0 ? "primary" : "outline"}
+              size="sm"
+              onClick={() => setShowCvFilters((prev) => !prev)}
+            >
+              {activeFilterCount > 0 ? `CV Filtrele (${activeFilterCount})` : "CV Filtrele"}
+            </Button>
+            <Button
               variant="export"
               size="sm"
               disabled={visibleApplicants.length === 0}
@@ -187,54 +223,78 @@ export default function AdminCandidatesPage() {
         </CrudHeaderActions>
       </CrudHeader>
 
-      <form
-        className="space-y-3 rounded-xl border border-gray-200 bg-white p-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCvQuery(Object.values(cvFilters).some((value) => value.trim())
-            ? { filters: {
-              ...cvFilters,
-              min_experience: experienceUnit === "months" && cvFilters.min_experience !== ""
-                ? String(Number(cvFilters.min_experience) / 12)
-                : cvFilters.min_experience,
-            }, page: 0 }
-            : null);
-        }}
-      >
-        <h2 className="text-sm font-semibold">CV Filtreleri</h2>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {CV_FILTER_FIELDS.map(({ key, label, ...field }) => (
-            <div key={key} className="flex flex-col gap-1 text-xs font-medium text-gray-700">
-              <label htmlFor={`cv-filter-${key}`}>{label}</label>
-              <span className="flex gap-1">
-                <input
-                  id={`cv-filter-${key}`}
-                  className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5"
-                  value={cvFilters[key]}
-                  {...(key === "min_experience"
-                    ? { type: "number", min: 0, max: experienceUnit === "months" ? 960 : 80, step: experienceUnit === "months" ? 1 : "any" }
-                    : { type: "text", ...field })}
-                  onChange={(event) => setCvFilters({ ...cvFilters, [key]: event.target.value })}
-                />
-                {key === "min_experience" && (
-                  <select aria-label="Deneyim Birimi" value={experienceUnit}
-                    className="rounded-md border border-gray-300 px-2"
-                    onChange={(event) => setExperienceUnit(event.target.value === "months" ? "months" : "years")}>
-                    <option value="years">Yıl</option>
-                    <option value="months">Ay</option>
-                  </select>
-                )}
-              </span>
+      {showCvFilters && (
+        <form
+          className="space-y-2.5 rounded-xl border border-gray-200 bg-white p-4 shadow-2xs"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-gray-900">CV Filtreleri</h2>
+            <div className="flex items-center gap-2">
+              {isFiltering && (
+                <span role="status" className="text-xs text-gray-600">
+                  CV sonuçları yükleniyor...
+                </span>
+              )}
+              {activeResult?.error && (
+                <span role="alert" className="text-xs text-red-700">
+                  {activeResult.error}
+                </span>
+              )}
             </div>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" disabled={isFiltering}>Filtreleri Uygula</Button>
-          <Button type="button" variant="outline" size="sm" onClick={clearCvFilters}>Temizle</Button>
-          {isFiltering && <span role="status" className="text-xs">CV sonuçları yükleniyor...</span>}
-          {activeResult?.error && <span role="alert" className="text-xs text-red-700">{activeResult.error}</span>}
-        </div>
-      </form>
+          </div>
+          <div className="flex flex-col xl:flex-row xl:items-end gap-3">
+            <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              {CV_FILTER_FIELDS.map(({ key, label, ...field }) => (
+                <div key={key} className="flex flex-col gap-1 text-xs font-medium text-gray-700">
+                  <label htmlFor={`cv-filter-${key}`}>{label}</label>
+                  <span className="flex gap-1">
+                    <input
+                      id={`cv-filter-${key}`}
+                      className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5"
+                      value={cvFilters[key]}
+                      {...(key === "min_experience"
+                        ? {
+                            type: "number",
+                            min: 0,
+                            max: experienceUnit === "months" ? 960 : 80,
+                            step: experienceUnit === "months" ? 1 : "any",
+                          }
+                        : { type: "text", ...field })}
+                      onChange={(event) => setCvFilters({ ...cvFilters, [key]: event.target.value })}
+                    />
+                    {key === "min_experience" && (
+                      <select
+                        aria-label="Deneyim Birimi"
+                        value={experienceUnit}
+                        className="rounded-md border border-gray-300 px-2"
+                        onChange={(event) =>
+                          setExperienceUnit(event.target.value === "months" ? "months" : "years")
+                        }
+                      >
+                        <option value="years">Yıl</option>
+                        <option value="months">Ay</option>
+                      </select>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={clearCvFilters}
+              disabled={!Object.values(cvFilters).some((v) => v.trim() !== "")}
+              title="Filtreleri Temizle"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-ui-outline-border bg-white text-ui-primary hover:bg-blue-50 disabled:opacity-45 disabled:cursor-default transition-colors cursor-pointer text-xs font-medium shrink-0 h-[34px]"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 4h18l-7 8v6l-4 2v-8L3 4zm15 11l3 3m0-3l-3 3" />
+              </svg>
+              <span>Temizle</span>
+            </button>
+          </div>
+        </form>
+      )}
 
       <CrudList
         key={tableVisit}
@@ -274,13 +334,28 @@ export default function AdminCandidatesPage() {
           </div>
         )}
       />
+
       {cvQuery && activeResult && !activeResult.error && (
         <nav aria-label="CV sonuç sayfaları" className="flex items-center justify-between">
-          <Button type="button" variant="outline" size="sm" disabled={cvQuery.page === 0}
-            onClick={() => setCvQuery({ ...cvQuery, page: cvQuery.page - 1 })}>Önceki</Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={cvQuery.page === 0}
+            onClick={() => setCvQuery({ ...cvQuery, page: cvQuery.page - 1 })}
+          >
+            Önceki
+          </Button>
           <span className="text-xs tabular-nums">{cvQuery.page + 1}</span>
-          <Button type="button" variant="outline" size="sm" disabled={activeResult.items.length <= PAGE_SIZE}
-            onClick={() => setCvQuery({ ...cvQuery, page: cvQuery.page + 1 })}>Sonraki</Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={activeResult.items.length <= PAGE_SIZE}
+            onClick={() => setCvQuery({ ...cvQuery, page: cvQuery.page + 1 })}
+          >
+            Sonraki
+          </Button>
         </nav>
       )}
 
