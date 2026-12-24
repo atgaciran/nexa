@@ -57,15 +57,16 @@ nexa/
 │   └── run.py               # Development server startup script
 ├── database/
 │   ├── schema/
-│   │   └── 01_init_schema.sql  # (Left blank for Yakup's DDL schema queries)
-│   ├── queries/                # (Left blank for manual SQL query implementation)
+│   │   └── 01_init_schema.sql  # Complete PostgreSQL DDL (6 ENUMs, 11 tables, 1 trigger, 9 indexes)
+│   ├── queries/                # 51 parameterized Raw SQL queries (zero ORM)
 │   │   ├── auth.sql
 │   │   ├── ocr.sql
+│   │   ├── evaluations.sql
 │   │   ├── applicants.sql
 │   │   ├── tests.sql
 │   │   └── interviews.sql
-│   └── SQL_QUERIES_GUIDE.md    # Master specification detailing exact queries to write!
-└── frontend/                   # Next.js & Tailwind CSS UI
+│   └── SQL_QUERIES_GUIDE.md    # Historical SQL specification archive
+└── frontend/                   # Next.js 16, React, Tailwind CSS, LiveKit & TR/EN UI
 ```
 
 ---
@@ -73,32 +74,36 @@ nexa/
 ## 🚀 Getting Started
 
 ### 1. Database Setup (PostgreSQL)
-1. Ensure PostgreSQL is running locally on your computer.
+1. Ensure PostgreSQL is running locally on port `5432`.
 2. Create a new database named `nexa_db`:
    ```sql
    CREATE DATABASE nexa_db;
    ```
-3. Open [`database/SQL_QUERIES_GUIDE.md`](database/SQL_QUERIES_GUIDE.md) and copy the DDL queries into [`database/schema/01_init_schema.sql`](database/schema/01_init_schema.sql).
-4. Run the schema initialization script:
+3. Run the schema initialization script (`database/schema/01_init_schema.sql`):
    ```bash
    cd backend
    python -m app.db.init_db
    ```
-5. Fill in the required raw queries in [`database/queries/*.sql`](database/queries/) according to the guide.
+4. *(Optional)* Seed initial demo accounts (`admin@nexa.com`, `teknik@nexa.com`, `aday@nexa.com`):
+   ```bash
+   python -m app.db.seed_db
+   ```
 
-### 2. Backend Setup
-1. Navigate to the `backend/` directory:
+### 2. Backend Setup (FastAPI)
+1. Navigate to the `backend/` directory and create/activate a virtual environment:
    ```bash
    cd backend
+   python -m venv .venv
+   # Windows PowerShell:
+   .\.venv\Scripts\Activate.ps1
    ```
 2. Install dependencies:
    ```bash
    pip install -r requirements.txt
    ```
-3. Copy environment configuration:
+3. Copy environment configuration and update your PostgreSQL, OCR, and LiveKit credentials:
    ```bash
    cp .env.example .env
-   # Edit .env with your PostgreSQL credentials if different from default
    ```
 4. Start the FastAPI development server:
    ```bash
@@ -106,13 +111,37 @@ nexa/
    # or
    uvicorn app.main:app --reload --port 8000
    ```
-5. Explore interactive API documentation at:
+5. Verify health and interactive API docs:
+   - Health: `http://localhost:8000/health`
    - Swagger UI: `http://localhost:8000/api/v1/docs`
    - ReDoc: `http://localhost:8000/api/v1/redoc`
 
-### 3. Unlimited-OCR Integration
-The system integrates [Baidu Unlimited-OCR](https://github.com/baidu/Unlimited-OCR.git) located under `backend/third_party/Unlimited-OCR`.
-- **Modes Supported:**
-  - `sglang` (default in production with high-throughput SGLang cluster serving `baidu/Unlimited-OCR-2`)
-  - `transformers` (direct PyTorch / Hugging Face execution on local GPU)
-  - `auto` / `fallback` (instant local parsing fallback allowing local development and testing even prior to downloading large model weights)
+### 3. Frontend Setup (Next.js)
+1. Open a second terminal and navigate to the `frontend/` directory:
+   ```bash
+   cd frontend
+   ```
+2. Install Node.js dependencies (Node.js 20+ recommended):
+   ```bash
+   npm install
+   ```
+3. *(Optional)* Create `frontend/.env.local` if your FastAPI backend runs on a custom host/port (defaults to `http://localhost:8000` via `src/proxy.ts`):
+   ```env
+   BACKEND_API_URL=http://localhost:8000
+   ```
+4. Start the Next.js development server:
+   ```bash
+   npm run dev
+   ```
+   *(For a production build, run `npm run build` followed by `npm start`.)*
+5. Open the application in your browser at:
+   - `http://localhost:3000`
+
+### 4. AI OCR & LiveKit Configuration
+The system supports multiple OCR backends via `OCR_ENGINE` in `backend/.env`:
+- **`deepseek`**: DeepSeek Cloud OCR (`DEEPSEEK_API_KEY` required — fast & accurate)
+- **`transformers`**: Local GPU PyTorch execution (`baidu/Unlimited-OCR-2`, CUDA)
+- **`sglang`**: Remote/local SGLang OCR server (`SGLANG_OCR_URL`)
+- **`auto`**: Tries SGLang first, falls back to local `PyMuPDF` extraction for text-layer PDFs
+
+For real-time online interviews and video recording, configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in `backend/.env`.
