@@ -17,13 +17,30 @@ export default function SupervisorMeetingsPage() {
     exportToCsv("Teknik_Mulakatlar", interviews);
   };
 
+  const STATUS_META: Record<string, { label: string; color: string }> = {
+    PLANLANDI: { label: "Planlandı", color: "text-sky-700" },
+    TAMAMLANDI: { label: "Tamamlandı", color: "text-emerald-700" },
+    IPTAL: { label: "İptal Edildi", color: "text-rose-700" },
+  };
+
   const columns = [
     { key: "applicantName", label: "Aday Adı & Soyadı" },
     { key: "applicantEmail", label: "E-Posta" },
     { key: "scheduledDate", label: "Tarih" },
     { key: "scheduledTime", label: "Saat" },
     { key: "notes", label: "Görüşme Gündemi" },
-    { key: "status", label: "Durum" },
+    {
+      key: "status",
+      label: "Durum",
+      render: (row: { status: string }) => {
+        const meta = STATUS_META[row.status];
+        return (
+          <span className={`text-xs font-medium ${meta?.color || "text-gray-700"}`}>
+            {meta?.label || row.status}
+          </span>
+        );
+      },
+    },
   ];
 
   const filterConfig = [

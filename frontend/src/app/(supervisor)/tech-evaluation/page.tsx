@@ -38,9 +38,23 @@ export default function SupervisorEvaluationPage() {
     setDescription("");
   };
 
+  const CATEGORY_LABELS: Record<string, string> = {
+    TEKNIK: "Teknik",
+    GENEL: "Genel",
+    ILETISIM: "İletişim",
+  };
+
   const columns = [
     { key: "title", label: "Kriter Başlığı" },
-    { key: "category", label: "Kategori" },
+    {
+      key: "category",
+      label: "Kategori",
+      render: (row: { category: string }) => (
+        <span className="text-xs font-medium text-gray-800">
+          {CATEGORY_LABELS[row.category] || row.category}
+        </span>
+      ),
+    },
     { key: "description", label: "Açıklama" },
   ];
 
