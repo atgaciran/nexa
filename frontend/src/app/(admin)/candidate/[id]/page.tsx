@@ -3,6 +3,7 @@
 import React, { useState, useEffect, use, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/buttons/Button";
 import { CardSkeleton, DetailSkeleton } from "@/components/ui/Skeleton";
@@ -25,6 +26,7 @@ function formatCvExperience(data: OcrResult["parsedData"]) {
 function CandidateDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
+  const { t } = useLanguage();
   const toast = useToast();
   const {
     applicants,
@@ -164,7 +166,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   const candidateExams = examAssignments.filter((ea) => ea.applicantId === applicant.id);
 
   const grantExamRetake = async (examId: string) => {
-    if (!window.confirm("Adaya ek bir sınav hakkı verilsin mi?")) return;
+    if (!window.confirm(t("Adaya ek bir sınav hakkı verilsin mi?"))) return;
     setReassigningExamId(examId);
     try {
       await reassignExamToApplicant(examId, applicant.id);
@@ -281,7 +283,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
   };
 
   const handleDelete = () => {
-    if (confirm(`${applicant.firstName} ${applicant.lastName} adlı adayı silmek istediğinize emin misiniz?`)) {
+    if (confirm(t(`${applicant.firstName} ${applicant.lastName} adlı adayı silmek istediğinize emin misiniz?`))) {
       deleteApplicant(applicant.id);
       router.push(listPath);
     }
@@ -514,7 +516,7 @@ function CandidateDetailContent({ params }: { params: Promise<{ id: string }> })
                     <textarea
                       rows={3}
                       readOnly={!isEditing}
-                      value={address}
+                      value={!isEditing && address === "Belirtilmedi" ? t("Belirtilmedi") : address}
                       onChange={(e) => setAddress(e.target.value)}
                       className={`flex-1 px-3 py-1.5 text-xs rounded border resize-none ${
                         isEditing ? "bg-white border-ui-primary" : "bg-[#E8E8E8] border-gray-400 text-gray-800"

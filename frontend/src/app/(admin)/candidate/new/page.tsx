@@ -24,7 +24,7 @@ export default function NewCandidatePage() {
       lastName,
       email,
       phone,
-      address: address || "Belirtilmedi",
+      address: address.trim(),
       appliedPosition: appliedPosition || "Yazılım Geliştirici",
       status: "YENI_BASVURU",
       preInterviewNotes: "",

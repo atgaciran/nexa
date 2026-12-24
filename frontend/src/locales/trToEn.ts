@@ -33,6 +33,11 @@ export const TR_TO_EN: Record<string, string> = {
   "Ay": "Months",
   "yıl": "yr",
   "ay": "mo",
+  "dakika": "min",
+  "Dakika": "Minutes",
+  "dk": "min",
+  "sn": "sec",
+  "sayfa": "pages",
   "Eğitim": "Education",
   "CV Metninde Ara": "Search CV Text",
   "Filtreleri Uygula": "Apply Filters",
@@ -597,6 +602,42 @@ export const TR_TO_EN: Record<string, string> = {
   "OCR analizi yenilendi.": "OCR analysis refreshed.",
   "OCR analizi yenilenemedi.": "Could not refresh OCR analysis.",
   "OCR Analiz Sonucu": "OCR Analysis Result",
+  "Yorumu Kaydet": "Save Comment",
+  "Yeni Yorum Ekle (": "Add New Comment (",
+  "Yeni Değerlendirme Ekle (": "Add New Evaluation (",
+  "— Doğru / Yanlış Cevap Analizi": "— Correct / Wrong Answer Analysis",
+  "Teknik Yeterlilik": "Technical Proficiency",
+  "Toplam Aday": "Total Candidates",
+  "Yönet": "Manage",
+  "gün": "days",
+  "Toplam": "Total",
+  "kayıt": "records",
+  "Süre:": "Duration:",
+  ". Soru": ". Question",
+  ". Soru:": ". Question:",
+  "Değerlendirmesi • Toplam": "Assessment • Total",
+  "Sohbet genişliğini sürükleyerek ayarla": "Drag to resize chat width",
+  "Belirtilmedi": "Not specified",
+  "CV Bekleniyor": "Awaiting CV",
+  "Detaylar": "Details",
+  "Yüklenmedi": "Not Uploaded",
+  "Çöz": "Solve",
+  "İncele": "View",
+  "Kopyala": "Copy",
+  "Gizle": "Hide",
+  "Üretiliyor...": "Generating...",
+  "İndiriliyor...": "Downloading...",
+  "Şifreyi Belirle ve Devam Et": "Set Password & Continue",
+  "Örnek Soru": "Sample Question",
+  "Yorumunuz kaydedildi.": "Your comment has been saved.",
+  "Sınav silindi.": "Exam deleted.",
+  "Sınav silinemedi.": "Could not delete exam.",
+  "Aday eklenemedi.": "Could not add candidate.",
+  "Aday silinemedi.": "Could not delete candidate.",
+  "Kriter eklenemedi.": "Could not add criterion.",
+  "Kriter silinemedi.": "Could not delete criterion.",
+  "Atamayı Kaldır": "Remove Assignment",
+  "Kişiye Sınav Ata": "Assign Exam",
   "Yanlış": "Wrong",
   "Boş": "Blank",
   "— Boş": "— Blank",
@@ -691,6 +732,91 @@ export function translateText(input: string, lang: Lang): string {
     out = out.replace(/ — Online Mülakat$/, " — Online Interview");
     return `${leading}${out}${trailing}`;
   }
+
+  // Dynamic toast & UI patterns
+  m = out.match(/^"(.+)" sınavı oluşturuldu\.$/);
+  if (m) return `${leading}Exam "${m[1]}" created.${trailing}`;
+
+  m = out.match(/^(\d+)\s+adaya sınav atandı\.$/);
+  if (m) return `${leading}Exam assigned to ${m[1]} ${m[1] === "1" ? "candidate" : "candidates"}.${trailing}`;
+
+  m = out.match(/^(\d+)\s+adayın açık sınav hakkı kaldırıldı\.$/);
+  if (m) return `${leading}Removed open exam attempt for ${m[1]} ${m[1] === "1" ? "candidate" : "candidates"}.${trailing}`;
+
+  m = out.match(/^(.+)\s+aday havuzuna eklendi\.$/);
+  if (m) return `${leading}${m[1]} added to candidate pool.${trailing}`;
+
+  m = out.match(/^(.+)\s+için giriş davet bağlantısı oluşturuldu\.$/);
+  if (m) return `${leading}Login invitation link created for ${m[1]}.${trailing}`;
+
+  m = out.match(/^Aday durumu "(.+)" olarak güncellendi\.$/);
+  if (m) return `${leading}Candidate status updated to "${m[1]}".${trailing}`;
+
+  m = out.match(/^Görüşme durumu "(.+)" olarak güncellendi\.$/);
+  if (m) return `${leading}Meeting status updated to "${m[1]}".${trailing}`;
+
+  m = out.match(/^Atamayı Kaldır\s+\((\d+)\)$/);
+  if (m) return `${leading}Remove Assignment (${m[1]})${trailing}`;
+
+  m = out.match(/^Kişiye Sınav Ata\s+\((\d+)\)$/);
+  if (m) return `${leading}Assign Exam (${m[1]})${trailing}`;
+
+  m = out.match(/^Son yüklenen dosya:\s*(.+)$/);
+  if (m) return `${leading}Last uploaded file: ${m[1]}${trailing}`;
+
+  m = out.match(/^(\d+)\s*\/\s*(\d+)\s+kriter eşleşti$/);
+  if (m) return `${leading}${m[1]} / ${m[2]} criteria matched${trailing}`;
+
+  m = out.match(/^✓ Eşleşti\s+\((\d+)\/(\d+)\)$/);
+  if (m) return `${leading}✓ Matched (${m[1]}/${m[2]})${trailing}`;
+
+  m = out.match(/^✕ Eksik\s+\((\d+)\/(\d+)\)$/);
+  if (m) return `${leading}✕ Missing (${m[1]}/${m[2]})${trailing}`;
+
+  // "12 sonuçtan 1-10 arası gösteriliyor." -> "Showing 1-10 of 12 results."
+  m = out.match(/^(\d+)\s+sonuçtan\s+(\d+)-(\d+)\s+arası gösteriliyor\.$/);
+  if (m) return `${leading}Showing ${m[2]}-${m[3]} of ${m[1]} results.${trailing}`;
+
+  // "• Boş: 2" -> "• Blank: 2"
+  m = out.match(/^•\s*Boş:\s*(\d+)$/);
+  if (m) return `${leading}• Blank: ${m[1]}${trailing}`;
+
+  // "Yeni Değerlendirme Ekle (Name)" -> "Add New Evaluation (Name)"
+  m = out.match(/^Yeni Değerlendirme Ekle\s*\((.+)\)$/);
+  if (m) return `${leading}Add New Evaluation (${m[1]})${trailing}`;
+
+  // "Yeni Yorum Ekle (Name)" -> "Add New Comment (Name)"
+  m = out.match(/^Yeni Yorum Ekle\s*\((.+)\)$/);
+  if (m) return `${leading}Add New Comment (${m[1]})${trailing}`;
+
+  // "<Name> — Doğru / Yanlış Cevap Analizi" -> "<Name> — Correct / Wrong Answer Analysis"
+  if (out.endsWith("— Doğru / Yanlış Cevap Analizi")) {
+    return `${leading}${out.replace(/— Doğru \/ Yanlış Cevap Analizi$/, "— Correct / Wrong Answer Analysis")}${trailing}`;
+  }
+
+  // "3. Seçenek" -> "Option 3"
+  m = out.match(/^(\d+)\.\s*Seçenek$/);
+  if (m) return `${leading}Option ${m[1]}${trailing}`;
+
+  // "API isteği başarısız oldu (500)" -> "API request failed (500)"
+  m = out.match(/^API isteği başarısız oldu\s*\((\d+)\)$/);
+  if (m) return `${leading}API request failed (${m[1]})${trailing}`;
+
+  // Confirm dialogs
+  m = out.match(/^"(.+)" sınavını silmek istediğinize emin misiniz\?$/);
+  if (m) return `${leading}Are you sure you want to delete the exam "${m[1]}"?${trailing}`;
+
+  m = out.match(/^"(.+)" değerlendirme kriterini silmek istediğinize emin misiniz\?$/);
+  if (m) return `${leading}Are you sure you want to delete the criterion "${m[1]}"?${trailing}`;
+
+  m = out.match(/^"(.+)" kullanıcısını silmek istediğinize emin misiniz\?$/);
+  if (m) return `${leading}Are you sure you want to delete the user "${m[1]}"?${trailing}`;
+
+  m = out.match(/^(.+)\s+adlı adayı silmek istediğinize emin misiniz\?$/);
+  if (m) return `${leading}Are you sure you want to delete the candidate ${m[1]}?${trailing}`;
+
+  m = out.match(/^(\d+)\s+soru boş bırakıldı\. Sınavı bu şekilde tamamlamak istediğinize emin misiniz\?$/);
+  if (m) return `${leading}${m[1]} ${m[1] === "1" ? "question is" : "questions are"} left blank. Are you sure you want to submit the exam?${trailing}`;
 
   return input;
 }

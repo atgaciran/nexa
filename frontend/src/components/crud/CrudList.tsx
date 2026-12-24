@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { exportToCSV } from "@/utils/export";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { TableSkeletonRows } from "@/components/ui/Skeleton";
 
 export type Column<T> = {
@@ -68,6 +69,7 @@ export default function CrudList<T extends Record<string, any>>({
   serverPaginated = false,
 }: CrudListProps<T>) {
   const { isHydrating } = useAuth();
+  const { lang } = useLanguage();
   const loading = isLoading ?? isHydrating;
   const [internalFilters, setInternalFilters] = useState<Record<string, string>>({});
   const [openDateCol, setOpenDateCol] = useState<string | null>(null);
@@ -446,7 +448,9 @@ export default function CrudList<T extends Record<string, any>>({
       {/* Alt Bilgi + Numaralı Sayfalama */}
       {!serverPaginated && <div className="space-y-4 pt-1">
         <div className="text-xs text-gray-600">
-          {sortedData.length} sonuçtan {startIdx}-{endIdx} arası gösteriliyor.
+          {lang === "en"
+            ? `Showing ${startIdx}-${endIdx} of ${sortedData.length} results.`
+            : `${sortedData.length} sonuçtan ${startIdx}-${endIdx} arası gösteriliyor.`}
         </div>
 
         <div className="flex items-center justify-center gap-1.5 text-xs">

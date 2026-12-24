@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useState } from "react";
+import { useLanguage } from "@/context/LanguageContext";
 
 export type ToastType = "success" | "error" | "info" | "warning";
 
@@ -52,6 +53,7 @@ const TOAST_STYLES: Record<
 };
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { t } = useLanguage();
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const dismiss = useCallback((id: string) => {
@@ -99,10 +101,10 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-bold leading-snug">
-                  {toast.title || style.defaultTitle}
+                  {t(toast.title || style.defaultTitle)}
                 </p>
                 <p className="text-xs opacity-90 mt-0.5 break-words leading-relaxed">
-                  {toast.message}
+                  {t(toast.message)}
                 </p>
               </div>
               <button
